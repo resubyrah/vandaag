@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Verplaatst het meest recente .html- en .js-bestand uit de bronmap
 # (standaard ~/Downloads) naar deze repo als index.html en sw.js.
-# Kopieert .png- en .svg-bestanden die maximaal een uur oud zijn,
+# Verplaatst .png- en .svg-bestanden die maximaal een uur oud zijn,
 # met behoud van hun bestandsnaam.
 # Gebruik: ./update.sh [bronmap]
 set -euo pipefail
@@ -52,6 +52,6 @@ fi
 
 for asset in "${recent_assets[@]}"; do
   filename="$(basename "$asset")"
-  cp -f "$asset" "$DEST/$filename"
+  mv -f "$asset" "$DEST/$filename"
   echo "$asset -> $DEST/$filename"
 done
