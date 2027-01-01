@@ -328,6 +328,17 @@ dialog#logd{max-width:min(94vw,780px)}
   </div>
 </dialog>
 
+<dialog id="archiefd">
+  <h3>Archief</h3>
+  <p>Afgevinkte items van dagen ouder dan 30 dagen. Alleen-lezen, nieuwste eerst.</p>
+  <input id="archiefQ" type="search" placeholder="Zoeken in archief…" style="width:100%;box-sizing:border-box;margin:0 0 10px;padding:8px 10px;border-radius:8px;border:1px solid var(--muted);background:transparent;color:inherit">
+  <div id="archiefBox" style="max-height:50vh;overflow:auto;background:#0f172a;color:#e2e8f0;
+    border-radius:10px;padding:10px;font:11px/1.5 ui-monospace,monospace;white-space:pre-wrap"></div>
+  <div style="margin-top:14px">
+    <button class="btn pri" id="archiefClose">Sluiten</button>
+  </div>
+</dialog>
+
 <dialog id="newlist">
   <h3>Nieuwe lijst</h3>
   <input type="text" id="newlistName" />
@@ -422,6 +433,7 @@ dialog#logd{max-width:min(94vw,780px)}
     <button class="btn sec" id="menuDev"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px;margin-right:6px"><rect x="4" y="5" width="16" height="11" rx="2"/><path d="M2 19h20"/></svg>Apparaatnaam…</button>
     <button class="btn sec" id="menuTheme"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px;margin-right:6px"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18Z" fill="currentColor" stroke="none"/></svg>Thema</button>
     <button class="btn sec" id="menuLog"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px;margin-right:6px"><path d="M8 6h13M8 12h13M8 18h13"/><path d="M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg>Logboek</button>
+    <button class="btn sec" id="menuArchive"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px;margin-right:6px"><path d="M3 7h18M3 12h18M3 17h18"/><path d="M5 7V4h14v3"/></svg>Archief</button>
     <button class="btn pri" id="menuClose">Sluiten</button>
   </div>
   <p id="menuVer"></p>
@@ -485,7 +497,8 @@ if(window.matchMedia) try{
 /* ============ VERSIONERING ============ */
 /* Bij elke release: dit verhogen (semantic: breaking.feature.fix)
    én de cache-naam in sw.js mee-verhogen. */
-const VERSION = "0.32.3";
+const VERSION = "0.33.0";
+const API_TIMEOUT_S = 45;   // v0.32.4: server-aanroepen afbreken na 45 s
 
 /* Google-login opent soms een extra tabblad dat niet vanzelf sluit (zeker op
    iPhone/PWA). Zijn wij zo'n hulptabblad (window.opener bestaat), dan sluiten
@@ -853,15 +866,17 @@ function itemSummary(k){
 }
 
 async function api(action, key, data, logEntries){
-  /* v0.32.0: time-out van 25 s met een herkenbare melding — een trage server
+  /* v0.32.0: time-out met een herkenbare melding — een trage server
      liet de fetch "Load failed"/"Failed to fetch" geven zonder aanwijsbare reden
      v0.32.3: hoe lang de aanroep duurde zit nu in de foutmelding, en tijdens
-     de aanroep telt de statusbalk live mee ("X s bezig") i.p.v. stil te hangen */
+     de aanroep telt de statusbalk live mee ("X s bezig") i.p.v. stil te hangen
+     v0.32.4: time-out 25 s → 45 s: de server rondt een trage getAll soms nét
+     na 25 s af (en cachet hem 20 s) — afbreken op 25 s gooide dat weg */
   const t0 = Date.now();
   const durS = () => ((Date.now() - t0) / 1000).toFixed(1);
   startBusy();
   let signal = null, timer = null;
-  try { if(typeof AbortController !== "undefined"){ const ac = new AbortController(); signal = ac.signal; timer = setTimeout(() => ac.abort(), 25000); } }catch(e){}
+  try { if(typeof AbortController !== "undefined"){ const ac = new AbortController(); signal = ac.signal; timer = setTimeout(() => ac.abort(), API_TIMEOUT_S * 1000); } }catch(e){}
   let res;
   try{
     res = await fetch(CONFIG.SCRIPT_URL, {
@@ -872,7 +887,7 @@ async function api(action, key, data, logEntries){
       signal: signal
     });
   }catch(fetchErr){
-    if(signal && signal.aborted) throw new Error("time-out (server reageerde niet binnen 25 s; duurde " + durS() + " s)");
+    if(signal && signal.aborted) throw new Error("time-out (server reageerde niet binnen " + API_TIMEOUT_S + " s; duurde " + durS() + " s)");
     throw fetchErr;
   }finally{
     if(timer) clearTimeout(timer);
@@ -901,6 +916,15 @@ function startBusy(label){
 }
 function stopBusyIv(){ if(busyIv){ clearInterval(busyIv); busyIv = null; } }
 function stopBusy(){ stopBusyIv(); }
+/* v0.32.4: getAll-timing van de server (backend v0.5.6: {n, msList, msFetch,
+   serial}) in het logboek — zo is zichtbaar waar een trage getAll de tijd
+   verliest. Cache-hits (binnen 20 s na een andere pull) zijn geen nieuws. */
+function logGetAllStats(tag, r){
+  const s = r && r.stats;
+  if(!s || s.cached) return;
+  log("getAll (" + tag + "): " + s.n + " bestanden · lijst " + s.msList + " ms · download " + s.msFetch + " ms"
+    + (s.serial ? " · TERUGVAL seriële downloads (fetchAll mislukt)" : " · parallel (fetchAll)"));
+}
 /* v0.32.3: na een sync-fout meteen een goedkope health-check naar de backend
    (GET /exec = doGet, raakt GEEN Drive, dus geen quota). Zo staat in het
    logboek welke backend-versie live is en of de server überhaupt reageert. */
@@ -1064,7 +1088,14 @@ async function pushDirty(){
     // eerst server-kopieën ophalen en samenvoegen: nooit iets overschrijven dat
     // een ander apparaat ondertussen heeft toegevoegd (outer join, niets gaat verloren)
     let srvFiles = null;
-    try{ srvFiles = (await api("getAll")).files || {}; }catch(e){ srvFiles = null; }
+    /* v0.32.5: alleen de server-kopieën van de keys die we gaan pushen (getSome) —
+       niet meer de hele map; terugval op getAll bij een oude backend */
+    try{ srvFiles = await fetchFilesByKeys(keys, "push"); }
+    catch(pushPullErr){
+      if(pushPullErr && /unknown action/.test(pushPullErr.message || "")){
+        try{ const gr = await api("getAll"); logGetAllStats("push", gr); srvFiles = gr.files || {}; }catch(e2){ srvFiles = null; }
+      } else srvFiles = null;
+    }
     // server-kopie ophalen mislukt → push AFBLAZEN: zonder merge zouden we de
     // Drive-bestanden blind overschrijven met onze (mogelijk lege) lokale kopie.
     // Keys blijven dirty, de backoff-timer probeert het zo weer.
@@ -1123,8 +1154,18 @@ async function pull(force){
   if(!force && Date.now() < syncPausedUntil) return;   // backoff-pauze: niet hameren
   if(!force && dirtyKeys.size) return;
   try{
-    const r = await api("getAll");
-    const files = r.files || {};
+    /* v0.32.5: eerst de namenlijst (licht), dan in batches downloaden.
+       Oude backend zonder listKeys/getSome → terugval op de grote getAll. */
+    let files = null;
+    try{
+      const keys = (await api("listKeys")).keys || [];
+      files = await fetchFilesByKeys(keys, "pull");
+    }catch(batchErr){
+      if(batchErr && /unknown action/.test(batchErr.message || "")) throw batchErr;   // echt oude backend: getAll kans geven
+      const r = await api("getAll");
+      logGetAllStats("pull", r);
+      files = r.files || {};
+    }
     lastPullFiles = files;
     if(files.audit && files.audit.entries) state.audit = files.audit.entries;   // nog meekombaar (oude backend); nieuw: getLogs
     if(files.log && Array.isArray(files.log.entries)) state.dlog = files.log.entries;   // centraal logboek (idem)
@@ -1222,6 +1263,7 @@ async function pull(force){
     // pas weer groen ná een geslaagde pull — ook als er niets veranderde
     if(changed || !lastPullOk) updateSyncBar("gesynchroniseerd");
     lastPullOk = true;
+    sweepOldDays();   // v0.33.0: 1× per dag afgevinkte items op dagen ouder dan 30 dagen archiveren
     // centrale log-regels die nog niet in Drive staan kunnen alleen mee met een put:
     // geen openstaande keys → meta even als dirty markeren, de volgende push spoelt ze weg
     if(accessToken && (state.clog || []).length && !dirtyKeys.size) markDirty("meta");
@@ -1339,6 +1381,110 @@ function renderSyncPopup(){
 }
 function openSyncPopup(){ renderSyncPopup(); document.getElementById("syncd").showModal(); }
 
+/* v0.32.5: sync in delen (backend v0.5.7: listKeys + getSome) — de client vraagt
+   eerst wat er op de server staat (alleen namen, 1 lichte aanroep) en downloadt
+   daarna in batches van 15: meta en onderwerpen en dagen van de laatste 2 weken
+   eerst, oudere dagen daarna. Elke batch is klein en snel i.p.v. één grote getAll. */
+function pullKeyOrder(k){
+  if(k === "meta") return 0;
+  if(k.indexOf("day:") === 0){
+    const t = Date.parse(k.slice(4) + "T00:00:00");
+    return (isNaN(t) || Date.now() - t > 14 * 86400000) ? 2 : 1;   // oudere dagen pas als laatste
+  }
+  return 1;   // onderwerpen even urgent als recente dagen
+}
+async function fetchFilesByKeys(keys, tag){
+  const out = {};
+  const sorted = keys.slice().sort((a, b) => pullKeyOrder(a) - pullKeyOrder(b));
+  const chunks = [];
+  for(let i = 0; i < sorted.length; i += 15) chunks.push(sorted.slice(i, i + 15));
+  for(let c = 0; c < chunks.length; c++){
+    if(chunks.length > 1) startBusy("pull " + (c + 1) + "/" + chunks.length);
+    const r = await api("getSome", null, chunks[c]);
+    logGetAllStats(tag + " batch " + (c + 1) + "/" + chunks.length, r);
+    Object.assign(out, r.files || {});
+  }
+  return out;
+}
+/* ============================================================
+   Opschoning + Archief (v0.33.0)
+   Afgevinkte items op dagen ouder dan 30 dagen gaan naar het
+   archief op de server (actie "archive", bestand archive.json)
+   en verdwijnen daarna uit het dagbestand — kleinere sync.
+   Verwijderde items zijn al definitief weg (tombstones) en
+   worden NIET gearchiveerd. Max 1× per dag, pas na een geslaagde
+   pull; mislukt het archiveren, dan wordt het morgen opnieuw
+   geprobeerd (vlag pas zetten na succes).
+   ============================================================ */
+async function sweepOldDays(){
+  if(!accessToken) return;
+  let done = "";
+  try { done = localStorage.getItem("vandaag_sweep") || ""; } catch(e){}
+  const today = todayStr();
+  if(done === today) return;
+  const cutoff = Date.now() - 30 * 86400000;
+  const entries = [];
+  const cleaned = [];
+  for(const d of Object.keys(state.days)){
+    const day = state.days[d];
+    if(!day) continue;
+    const t = Date.parse(d + "T00:00:00");
+    if(isNaN(t) || t >= cutoff) continue;   // jonger dan 30 dagen: laten staan
+    let removed = 0;
+    for(const key of DAY_KEYS){
+      const arr = day[key] || [];
+      const keep = [];
+      for(const it of arr){
+        if(it && (it.done || it.doneAt)){
+          entries.push({ date: d, part: key, text: it.text || it.value || "", doneAt: it.doneAt || null });
+          removed++;
+        } else keep.push(it);
+      }
+      if(keep.length !== arr.length) day[key] = keep;
+    }
+    if(removed) cleaned.push(d);
+  }
+  if(!cleaned.length){ try{ localStorage.setItem("vandaag_sweep", today); }catch(e){} return; }
+  try{
+    await api("archive", null, { entries });   // EERST archiveren, dan pas schoonmaken
+    for(const d of cleaned) markDirty("day:" + d);   // schoongemaakte dagbestanden pushen
+    log("Opschoning: " + entries.length + " afgevinkt item(s) van " + cleaned.length + " dag(en) ouder dan 30 dagen gearchiveerd");
+    try{ localStorage.setItem("vandaag_sweep", today); }catch(e){}
+  }catch(err){
+    log("Opschoning uitgesteld — archiveren mislukt, morgen opnieuw", err);
+  }
+}
+/* Archief-scherm (alleen-lezen, nieuwste eerst, met zoekveld);
+   5 min client-cache zodat heropenen gratis is */
+let archiveCache = null, archiveCacheAt = 0;
+async function showArchive(){
+  if(!accessToken){ toast("Archief staat aan na inloggen"); return; }
+  document.getElementById("archiefd").showModal();
+  renderArchive(document.getElementById("archiefQ").value);
+  if(archiveCache && Date.now() - archiveCacheAt < 300000) return;
+  try{
+    const r = await api("getSome", null, ["archive"]);
+    archiveCache = (r.files && r.files.archive && r.files.archive.entries) || [];
+    archiveCacheAt = Date.now();
+    renderArchive(document.getElementById("archiefQ").value);
+  }catch(err){
+    log("Archief ophalen mislukt", err);
+    renderArchive(document.getElementById("archiefQ").value, "(archief ophalen mislukt — zie logboek)");
+  }
+}
+function renderArchive(q, errTxt){
+  const box = document.getElementById("archiefBox");
+  if(!box) return;
+  if(errTxt){ box.textContent = errTxt; return; }
+  const needle = (q || "").trim().toLowerCase();
+  const rows = (archiveCache || []).slice().reverse()
+    .filter(e => !needle
+      || String(e.text || "").toLowerCase().indexOf(needle) >= 0
+      || String(e.date || "").indexOf(needle) >= 0)
+    .map(e => String(e.date || "?").split("-").reverse().join("-")
+      + "  " + (e.part ? e.part + "  " : "") + (e.text || "?"));
+  box.textContent = rows.length ? rows.join("\n") : "(archief is nog leeg)";
+}
 /* ============================================================
    Logging — console + in-app logboek (menu → 📋 Logboek)
    ============================================================ */
@@ -2734,6 +2880,9 @@ document.getElementById("menuDate").onclick = () => {
   goTo(d);
 };
 document.getElementById("menuLog").onclick = () => { document.getElementById("menu").close(); showLog(); };
+document.getElementById("menuArchive").onclick = () => { document.getElementById("menu").close(); showArchive(); };
+document.getElementById("archiefClose").onclick = () => document.getElementById("archiefd").close();
+document.getElementById("archiefQ").oninput = (e) => renderArchive(e.target.value);
 /* apparaatnaam: eigen naam voor in het logboek (geen browser prompt()) */
 document.getElementById("menuDev").onclick = () => {
   document.getElementById("menu").close();
