@@ -59,9 +59,10 @@ header{position:sticky;top:0;z-index:10;background:var(--bg);
 .navbtn:active{background:var(--hover)}
 /* pijltjes verborgen: de datum zelf is het navigatievlak (links eerder, rechts later) */
 #prevDay,#nextDay{display:none}
-#syncrow{position:sticky;top:54px;z-index:9;text-align:center;font-size:12px;color:var(--muted);
-  padding:3px 0 0;background:var(--bg);min-height:0}
-#syncrow:not(:empty){min-height:15px}
+/* v0.28.0: de sync-balk is vervangen door het popup-venster achter het wolkje;
+   het element blijft staan (bestaande aanroepen), maar is onzichtbaar */
+#syncrow{display:none}
+#syncrow .sdot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:6px;vertical-align:middle}
 .iconbtn{border:none;background:none;cursor:pointer;font-size:20px;color:var(--muted);
   padding:6px 9px;border-radius:10px;line-height:1;flex:none}
 .iconbtn:hover{background:var(--hover);color:var(--accent)}
@@ -81,11 +82,7 @@ header{position:sticky;top:0;z-index:10;background:var(--bg);
 .lane{display:flex;flex-direction:column;gap:12px;flex:1;min-width:0;align-items:stretch}
 /* dates-baan op desktop iets breder: die items zijn meestal wat langer */
 .lane.wide{flex:1.35}
-/* maximaal: dates-baan dubbel zo breed, lijst zo hoog als nodig — scrollt bij lange lijsten */
-/* schermvullende lijst: paneel over het bord, onder de kop；lange lijsten scrollen vanzelf */
-.col.colbig{position:fixed;top:62px;left:10px;right:10px;bottom:10px;z-index:60;
-  max-width:1100px;margin:0 auto;box-shadow:0 24px 70px rgba(0,0,0,.28)}
-.col.colbig .listbox{max-height:none;flex:1}
+/* (v0.27.0: "schermvullend" is vervallen — maximaal één lijst open, inklap-model) */
 /* mobiel (telefoon óf tablet-portret): één kolom, wat grotere letters.
    html.mobil wordt door JS gezet (applyLayoutClass) — een media-query kan
    "iPad in portret" niet zien, de app zelf wel. Kolom niet te breed op een tablet. */
@@ -114,7 +111,7 @@ html.mobil #board, html.mobil #datesDrawer{max-width:100vw}
 .col{position:relative;background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
   padding:12px;box-shadow:var(--shadow);display:flex;flex-direction:column;
   align-self:stretch;flex:0 1 auto;min-width:0}
-.col .listbox{max-height:340px;overflow-y:auto;overscroll-behavior:contain;flex:1}
+.col .listbox{max-height:min(58vh,520px);overflow-y:auto;overscroll-behavior:contain;flex:1}
 .col.collapsed{min-height:0;padding:8px 10px;flex:0 0 auto}
 .col.collapsed .listbox,.col.collapsed .plus{display:none}
 .col.collapsed h2{margin:0;cursor:pointer}
@@ -152,9 +149,9 @@ html.mobil #board, html.mobil #datesDrawer{max-width:100vw}
    tweede tik (of kruis) verwijdert echt */
 .item.dmark{background:var(--hover)}
 .item.dmark .txt{color:var(--danger);text-decoration:line-through}
-/* afgevinkt: blijft op zijn plek, valt minder op dan open taken */
+/* afgevinkt: blijft op zijn plek, valt minder op dan open taken (geen streep) */
 .item.done{opacity:.55}
-.item.done .txt{text-decoration:line-through;opacity:.65}
+.item.done .txt{opacity:.7}
 .xmark{border:none;background:none;cursor:pointer;color:var(--danger);flex:none;
   width:18px;height:18px;padding:0;display:inline-flex;align-items:center;justify-content:center}
 .xmark svg{width:15px;height:15px}
@@ -189,14 +186,15 @@ menu.move button:hover{background:var(--hover)}
 #status button{border:none;background:rgba(255,255,255,.18);color:#fff;border-radius:999px;
   padding:3px 10px;font-size:12px;font-weight:600;cursor:pointer;pointer-events:auto}
 #syncbar{color:#9aa0a6;font-size:11px;flex:none}
-/* kop-knoppen: oog (afgevinkt verbergen), inklappen, verwijderen */
-.hbtn{border:none;background:var(--hover);color:var(--muted);border-radius:8px;
-  width:28px;height:22px;line-height:0;cursor:pointer;padding:0;flex:none;
+/* kop-knoppen: oog (afgevinkt verbergen), inklappen, verwijderen —
+   strak lijn-icoontje zonder vakje eromheen, net zo helder als de lijst-icoontjes */
+.hbtn{border:none;background:none;color:var(--muted);border-radius:6px;
+  width:28px;height:24px;line-height:0;cursor:pointer;padding:0;flex:none;
   display:inline-flex;align-items:center;justify-content:center}
-.hbtn svg{width:14px;height:14px;pointer-events:none}
-.hbtn:hover{background:var(--accent-soft);color:var(--accent)}
-.hbtn.on{background:var(--accent-soft);color:var(--accent)}
-.hbtn.danger:hover{background:rgba(217,48,37,.12);color:var(--danger)}
+.hbtn svg{width:18px;height:18px;pointer-events:none}
+.hbtn:hover{color:var(--accent)}
+.hbtn.on{background:none;color:var(--accent)}
+.hbtn.danger:hover{color:var(--danger)}
 #fab{position:fixed;right:18px;bottom:18px;width:56px;height:56px;border-radius:50%;
   background:var(--accent);color:#fff;border:none;line-height:0;z-index:20;
   box-shadow:0 6px 20px rgba(0,0,0,.28);cursor:pointer;display:flex;align-items:center;justify-content:center}
@@ -209,8 +207,8 @@ menu.move button:hover{background:var(--hover)}
   text-overflow:ellipsis;white-space:nowrap;font-family:inherit}
 #undoBtn.show{display:flex}
 #undoBtn:active{transform:scale(.96)}
-dialog{border:none;border-radius:16px;padding:24px;max-width:420px;width:92vw;background:var(--card);color:var(--ink);
-  box-shadow:0 20px 60px rgba(0,0,0,.35);max-height:80vh;display:none;flex-direction:column;position:relative}
+dialog{border:1px solid var(--line);border-radius:16px;padding:24px;max-width:420px;width:92vw;background:var(--card);color:var(--ink);
+  box-shadow:0 24px 70px rgba(0,0,0,.45);max-height:80vh;display:none;flex-direction:column;position:relative}
 .dlgclose{position:absolute;top:12px;left:12px;width:32px;height:32px;border:none;background:none;color:var(--muted);
   border-radius:8px;cursor:pointer;display:flex;align-items:center;justify-content:center}
 .dlgclose:hover{background:var(--hover);color:var(--ink)}
@@ -219,6 +217,7 @@ dialog::backdrop{background:rgba(15,23,42,.4)}
 dialog input[type=text]{width:100%;border:1px solid var(--line);border-radius:10px;padding:9px 11px;font-size:15px;margin:6px 0 14px;background:var(--hover);color:var(--ink)}
 dialog input[type=text]:focus{outline:none;border-color:var(--accent);background:var(--card)}
 dialog h3{margin:0 0 2px}
+dialog h3{margin:0 0 2px 36px}   /* links 36px: sluitkruisje staat linksboven en mag niet op de titel staan */
 dialog p{color:var(--muted);font-size:13.5px;margin:0 0 12px}
 .btn{border:none;border-radius:12px;padding:11px 18px;font-size:15px;font-weight:600;cursor:pointer;margin:0 4px;font-family:inherit}
 .btn.pri{background:var(--accent);color:#fff}
@@ -228,8 +227,8 @@ dialog p{color:var(--muted);font-size:13.5px;margin:0 0 12px}
 #menuBox .btn{width:100%;margin:0}
 #menuVer{color:var(--muted);font-size:11px;text-align:center;margin:6px 0 0}
 #syncrow .sdot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:6px;vertical-align:middle}
-/* de kolom-＋ is een gewone hbtn: zelfde achtergrondje als oog/inklap-knoppen */
-.col .plus svg{width:14px;height:14px;pointer-events:none}
+/* de kolom-＋ is een gewone hbtn: strak icoontje, geen vakje */
+.col .plus svg{width:18px;height:18px;pointer-events:none}
 .col .addrow{display:flex;gap:8px;align-items:center;margin-top:8px}
 .col .addrow input{flex:1;min-width:0}
 dialog .inrow{display:flex;gap:8px;align-items:center}
@@ -293,6 +292,16 @@ dialog#logd{max-width:min(94vw,780px)}
   <button class="btn pri" id="devicesClose" style="width:100%;margin:12px 0 0">Sluiten</button>
 </dialog>
 
+<dialog id="syncd">
+  <button class="dlgclose" id="syncdClose" title="Sluiten"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  <h3>Synchronisatie</h3>
+  <p id="syncdStatus" style="margin:0 0 10px;font-size:13px"></p>
+  <div id="syncdMsgs" style="max-height:44vh;overflow-y:auto;display:flex;flex-direction:column;gap:6px;
+    font-size:12.5px;color:var(--muted)"></div>
+  <p id="syncdEmpty" style="font-size:12.5px;opacity:.7;margin:6px 0 0">Nog geen meldingen.</p>
+  <button class="btn pri" id="syncdNow" style="width:100%;margin:14px 0 0">Nu synchroniseren</button>
+</dialog>
+
 <dialog id="logd">
   <h3>Logboek</h3>
   <p>Nieuwste eerst. Fouten staan ook in de browserconsole (F12 → Console; Mac: ⌘⌥J).</p>
@@ -341,6 +350,10 @@ dialog#logd{max-width:min(94vw,780px)}
     <button class="btn sec" id="itemdWeekly" hidden title="Herhaalt elke week: na de datum verschuift het item automatisch een week (i.p.v. afstrepen)">
       <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v6h-6"/></svg>
       Elke week
+    </button>
+    <button class="btn sec" id="itemdYearly" hidden title="Herhaalt elk jaar: na de datum verschuift het item automatisch een jaar (i.p.v. afstrepen) — handig voor verjaardagen">
+      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v6h-6"/></svg>
+      Elk jaar
     </button>
     <button class="btn sec" id="itemdVak" hidden title="Aan: dit weekitem verschijnt óók tijdens schoolvakanties">
       <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
@@ -444,7 +457,7 @@ if(window.matchMedia) try{
 /* ============ VERSIONERING ============ */
 /* Bij elke release: dit verhogen (semantic: breaking.feature.fix)
    én de cache-naam in sw.js mee-verhogen. */
-const VERSION = "0.26.0";
+const VERSION = "0.28.0";
 
 /* Google-login opent soms een extra tabblad dat niet vanzelf sluit (zeker op
    iPhone/PWA). Zijn wij zo'n hulptabblad (window.opener bestaat), dan sluiten
@@ -497,7 +510,7 @@ const ICON = {
 const LS_KEY = "vandaag_state_v1";
 const DAY_KEYS = CONFIG.DAY_PARTS.map(d => d.key);
 let state = { topics: [], lists: {}, days: {} };
-let openLists = new Set([...DAY_KEYS]);   // standaard: alleen de dagdelen open (dates/boodschappen inklapbaar)
+let openLists = new Set(isMobileLayout() ? ["ochtend"] : [...DAY_KEYS]);   // desktop: dagdelen open, mobiel: één (accordeon)
 let hideDone = {};                        // per lijst (key): afgevinkte items verbergen
 let tomb = {};                           // tombstones: per key de lokaal verwijderde item-ids (komen niet terug via merge)
 let activeTopic = null;
@@ -555,8 +568,9 @@ function loadLocal(){
       hideDone = s.hideDone || {};
       tomb = s.tomb || {};
       state.dayGone = s.dayGone || {};   // verwijderde dag-items: gelden overal, ook in latere dagen
-      // geen opgeslagen openLists (oude data): dan de standaard-set incl. boodschappen
-      openLists = new Set(s.openLists || [...DAY_KEYS]);
+      // opgeslagen open-lijsten: desktop allemaal terugzetten; mobiel (accordeon) alleen de laatste
+      const saved = s.openLists && s.openLists.length ? s.openLists : ["ochtend"];
+      openLists = new Set(isMobileLayout() ? [saved[saved.length - 1]] : saved);
       activeTopic = s.activeTopic || null;
       (s.dirty || []).forEach(k => dirtyKeys.add(k));
       /* ---- migratie v0.3 → v0.4: dagdelen uit state.lists + oude historie ---- */
@@ -1152,25 +1166,58 @@ async function fullSync(){
   }catch(e){ updateSyncBar("sync mislukt — probeer opnieuw"); }
 }
 
+/* v0.28.0: geen permanente balk meer — de status leeft in syncState en de
+   meldingen in syncMsgs; allebei zichtbaar in het popup-venster (wolkje). */
+let syncState = { dot:"#9ca3af", label:"nog niet gesynchroniseerd" };
+let syncMsgs = [];   // {t, txt, dot} — nieuwste eerst
+function pushSyncMsg(txt, dot){
+  if(!txt) return;
+  if(txt.indexOf("synchroniseren") === 0 || txt === "syncing…") return;   // countdown/process: geen ruis
+  if(syncMsgs[0] && syncMsgs[0].txt === txt && syncMsgs[0].t === new Date().toTimeString().slice(0,5)) return;
+  if(!dot) dot = /mislukt|geblokkeerd|geweigerd/.test(txt) ? "#ef4444" : txt === "gesynchroniseerd" ? "#22c55e" : "#9ca3af";
+  syncMsgs.unshift({ t: new Date().toTimeString().slice(0,5), txt, dot });
+  if(syncMsgs.length > 25) syncMsgs.length = 25;
+  renderSyncPopup();
+}
 function updateSyncBar(txt){
-  const s = document.getElementById("syncrow");
-  if(!s) return;
-  if(!accessToken){ s.innerHTML = ""; return; }
+  if(txt) pushSyncMsg(txt);
+  if(!accessToken){ syncState = { dot:"#ef4444", label:"niet ingelogd" }; updateCloudDot(); renderSyncPopup(); return; }
   const now = new Date().toTimeString().slice(0,5);
   if(txt === "gesynchroniseerd") lastSyncTime = now;
   let dot = "#22c55e", label = txt || (dirtyKeys.size ? "synchroniseren over " + SYNC_DEBOUNCE_S + " s" : (lastSyncTime ? "gesynchroniseerd" : "nog niet gesynchroniseerd"));
   // nooit groen "gesynchroniseerd" tonen zonder één geslaagde sync: grijs tot de eerste pull/push lukt
   if(!txt && !dirtyKeys.size && !lastSyncTime) dot = "#9ca3af";
   const syncing = label.indexOf("synchroniseren") === 0 || label === "syncing…";   // synchroniseren = normaal proces → blauw, geen alarmoranje
-  if(/mislukt|geblokkeerd/.test(label)) dot = "#ef4444";
+  if(/mislukt|geblokkeerd|geweigerd/.test(label)) dot = "#ef4444";
   else if(syncing) dot = "#60a5fa";
-  s.innerHTML = '<span class="sdot" style="background:' + dot + '"></span>'
-    + '<span style="color:' + (syncing ? "#3b82f6" : "var(--muted)") + '">' + label
-    + (lastSyncTime ? " · " + lastSyncTime : "") + "</span>";
+  syncState = { dot, label: label + (lastSyncTime ? " · " + lastSyncTime : "") };
   updateCloudDot();
+  renderSyncPopup();
 }
 let lastSyncTime = "";
-let lastPullOk = false;   // werd de laatste pull geaccepteerd? pas dan mag de balk groen
+let lastPullOk = false;   // werd de laatste pull geaccepteerd? pas dan mag de status groen
+/* popup-venster: statusregel + laatste meldingen; vers als hij open staat */
+function renderSyncPopup(){
+  const d = document.getElementById("syncd");
+  if(!d) return;
+  const st = document.getElementById("syncdStatus");
+  if(st) st.innerHTML = accessToken
+    ? '<span class="sdot" style="background:' + syncState.dot + '"></span>' + syncState.label
+    : 'Niet ingelogd — tik op “Nu synchroniseren” om in te loggen.';
+  const box = document.getElementById("syncdMsgs");
+  if(box){
+    box.innerHTML = "";
+    for(const m of syncMsgs){
+      const row = document.createElement("div");
+      row.innerHTML = '<span style="color:var(--line);font-size:11px">' + m.t + '</span> '
+        + '<span class="sdot" style="background:' + (m.dot || "#9ca3af") + '"></span>' + m.txt;
+      box.appendChild(row);
+    }
+  }
+  const emp = document.getElementById("syncdEmpty");
+  if(emp) emp.style.display = syncMsgs.length ? "none" : "block";
+}
+function openSyncPopup(){ renderSyncPopup(); document.getElementById("syncd").showModal(); }
 
 /* ============================================================
    Logging — console + in-app logboek (menu → 📋 Logboek)
@@ -1248,6 +1295,11 @@ function focusNewItem(){
 }
 function render(){
   applyLayoutClass();
+  /* mobiel = accordeon: bij een formaatwissel (bijv. iPad gedraaid) maximaal één open houden */
+  if(isMobileLayout() && openLists.size > 1){
+    const keep = [...openLists][openLists.size - 1];
+    openLists.clear(); openLists.add(keep);
+  }
   /* scrollpositie bewaren over de herbouw heen: het bord wordt elke render opnieuw
      gezet — zonder dit spring je bij elke wijziging terug naar de bovenkant */
   const sy = (window.scrollY || document.documentElement.scrollTop || 0);
@@ -1267,6 +1319,7 @@ function render(){
     });
   }catch(e){}
   focusNewItem();
+  ensureNeighborHeaders(false);   // buur-kopjes boven/onder de open lijst in beeld houden
 }
 
 function renderDate(){
@@ -1324,39 +1377,81 @@ function renderBadges(){
 
 /* schermvullende lijst (per lijst, per apparaat): derde stand van de inklap-knop —
    open → schermvullend → ingeklapt; vast voor de header/onderkant van het scherm */
-let colMax = new Set();
-try{ colMax = new Set(JSON.parse(localStorage.getItem("vandaag_max") || "[]")); }catch(e){}
-function saveMax(){ try{ localStorage.setItem("vandaag_max", JSON.stringify([...colMax])); }catch(e){} }
-function cycleCol(key){
-  if(colMax.has(key)){                       // schermvullend → ingeklapt
-    colMax.delete(key); saveMax(); toggleList(key);
-  } else if(openLists.has(key)){            // open → schermvullend
-    colMax.add(key); saveMax(); render();
-  } else {                                   // ingeklapt → open
-    colMax.delete(key); saveMax(); toggleList(key);
-  }
-}
+/* v0.27.0: accordeon op MOBIEL — maximaal één lijst tegelijk open; een andere
+   openen klapt de vorige vanzelf in. DESKTOP (v0.27.1): vrij open/dicht, alle
+   open lijsten worden bewaard en staan na een refresh weer open. */
+function cycleCol(key){ toggleList(key); }   // oude aanroepnamen (inklap-knop) blijven werken
 function toggleList(key){
-  if(openLists.has(key)){
-    openLists.delete(key);
-    if(key === activeTopic) activeTopic = null;
+  const wasOpen = openLists.has(key);
+  if(isMobileLayout()){
+    openLists.clear();                        // mobiel: accordeon, nooit twee lijsten open
+    if(!wasOpen){
+      openLists.add(key);
+      if(key.startsWith("topic:")) activeTopic = key;
+    } else if(key === activeTopic) activeTopic = null;
   } else {
-    openLists.add(key);
-    if(key.startsWith("topic:")) activeTopic = key;
+    if(wasOpen){                              // desktop: vrij in-/uitklappen, stand blijft bewaard
+      openLists.delete(key);
+      if(key === activeTopic) activeTopic = null;
+    } else {
+      openLists.add(key);
+      if(key.startsWith("topic:")) activeTopic = key;
+    }
   }
   render();
+  ensureNeighborHeaders(true);
+}
+/* altijd minimaal één kopje boven én onder de open lijst in beeld houden,
+   zodat je naar de vorige/volgende lijst kunt tikken (tenzij die er niet is).
+   force = na een tik meteen goed zetten; anders alleen corrigeren. */
+function ensureNeighborHeaders(force){
+  if(typeof window === "undefined" || typeof requestAnimationFrame === "undefined") return;
+  if(!isMobileLayout()) return;   // desktop: meerdere lijsten open, geen scroll-correctie nodig
+  requestAnimationFrame(() => {
+    try{
+      const cols = Array.from(document.querySelectorAll("#board .col"));
+      const i = cols.findIndex(c => !c.classList.contains("collapsed"));
+      if(i < 0) return;
+      const vh = window.innerHeight || 800;
+      const prev = cols[i - 1], next = cols[i + 1];
+      const prevHead = prev && prev.querySelector("h2");
+      const nextHead = next && next.querySelector("h2");
+      let dy = 0;
+      if(nextHead){                                    // volgend kopje onder de rand? → iets omhoog scrollen
+        const nb = nextHead.getBoundingClientRect();
+        if(nb.bottom > vh - 6) dy = Math.max(dy, nb.bottom - (vh - 6));
+      }
+      if(prevHead){                                    // vorig kopje boven de rand? → eerst die in beeld
+        const pt = prevHead.getBoundingClientRect();
+        if(pt.top < 0) dy = Math.min(dy, pt.top);      // negatief: omhoog
+        else if(pt.bottom > vh - 6) dy = pt.bottom - (vh - 6);
+      }
+      if(dy) window.scrollBy(0, dy);
+      else if(force && prevHead){                      // tik-op-open: kop boven de open lijst bovenaan
+        const oc = cols[i].getBoundingClientRect();
+        const pt = prevHead.getBoundingClientRect();
+        if(pt.bottom < 60 || pt.bottom > vh - 6 || oc.top < 60)
+          prevHead.scrollIntoView({ block:"start", behavior:"smooth" });
+      }
+    }catch(e){}
+  });
 }
 /* ---------- inklap-toggle naast het wolkje: standaard open → alles open → alles dicht ---------- */
 let viewFold = "std";   // std = uitgeklapt, max = maximaal, none = ingeklapt
 try{ viewFold = localStorage.getItem("vandaag_fold") || "std"; if(viewFold === "max") viewFold = "all"; }catch(e){}
 function applyFold(mode){
-  if(mode === "max") mode = "all";              // oude waarde (v0.24.0): alles open
-  viewFold = (mode === "all" || mode === "none") ? mode : "std";
+  if(mode === "max" || mode === "all") mode = "std";   // oude waarden (v≤0.26): nu "1 lijst open"
+  viewFold = (mode === "none") ? "none" : "std";
   openLists.clear();
-  if(viewFold === "std")                       // uitgeklapt: alleen de dagdelen, rest ingeklapt
-    for(const d of DAY_KEYS) openLists.add(d);
-  if(viewFold === "all")                       // alles open: dagdelen + boodschappen + dates + eigen
-    for(const t of state.topics) openLists.add(listKey(t.id));
+  if(viewFold === "std"){
+    if(isMobileLayout()){                      // mobiel: accordeon, precies één lijst open
+      const last = (state.openLists && state.openLists.length) ? state.openLists[state.openLists.length - 1] : null;
+      const cand = (last && !listHidden(last)) ? last : "ochtend";
+      openLists.add(cand);
+    } else {                                   // desktop: klassieke stand — dagdelen open, rest dicht
+      for(const d of DAY_KEYS) openLists.add(d);
+    }
+  }
   try{ localStorage.setItem("vandaag_fold", viewFold); }catch(e){}
   dropTitles();
 updateFoldBtn(); saveLocal(); render();
@@ -1385,7 +1480,7 @@ function updateFoldBtn(){
   const b = document.getElementById("foldBtn");
   if(!b) return;
   const names = { std:"uitgeklapt", all:"alles open", none:"ingeklapt" };
-  b.title = "Lijsten: " + names[viewFold] + " — tik voor: uitgeklapt → alles open → ingeklapt";
+  b.title = "Lijsten: één lijst open of alles dicht — tik om te wisselen";
   b.innerHTML = FOLD_ICONS[viewFold] || FOLD_ICONS.std;
 }
 if(typeof MutationObserver !== "undefined"){
@@ -1396,8 +1491,8 @@ if(typeof MutationObserver !== "undefined"){
 function updateFoldBtn(){
   const b = document.getElementById("foldBtn");
   if(!b) return;
-  const names = { std:"dagdelen open", all:"alles open", none:"alles ingeklapt" };
-  b.title = "Lijsten: " + names[viewFold] + " — tik voor: dagdelen open → alles open → alles dicht";
+  /* v0.27.0: accordeon — tik = wisselen tussen 1 lijst open en alles dicht */  const names = { std:"één open", all:"één open", none:"alles dicht" };
+  b.title = "Lijsten: " + names[viewFold] + " — tik om te wisselen";
   b.innerHTML = FOLD_ICONS[viewFold] || FOLD_ICONS.std;
 }
 /* sleep de kop van een eigen lijst op een andere lijst-kolom: van kolom wisselen
@@ -1433,7 +1528,7 @@ function confirmAddTopic(){
   const nscope = (scopeFilter === "p" || scopeFilter === "w") ? scopeFilter : "b";
   state.topics.push({ id, name, color });
   state.lists[key] = { name, color, items: [], scope: nscope };
-  openLists.add(key); activeTopic = key;
+  openLists.clear(); openLists.add(key); activeTopic = key;   // accordeon: alleen de nieuwe lijst open
   pushUndo(() => {                        // hele lijst weer weghalen
     state.topics = state.topics.filter(t => t.id !== id);
     delete state.lists[key]; openLists.delete(key);
@@ -1461,7 +1556,7 @@ function deleteTopic(key){
     delete state.removedTopics[key];
     if(!state.topics.some(t => t.id === id))
       state.topics.push(backupTopic || { id, name: backup.name });
-    if(wasOpen) openLists.add(key);
+    if(wasOpen){ openLists.clear(); openLists.add(key); }
     saveLocal();
   }, [key, "meta"]);
   render();
@@ -1562,8 +1657,7 @@ function makeColumn(ref, list){
   const key = refKey(ref);
   const collapsed = !openLists.has(ref.key);   // ingeklapt: compacte stub, zelfde plek in de rij
   const col = document.createElement("section");
-  const isMax = colMax.has(ref.key) && openLists.has(ref.key);   // schermvullend = derde stand
-  col.className = "col" + (collapsed ? " collapsed" : "") + (isMax ? " colbig" : ""); col.dataset.key = key;
+  col.className = "col" + (collapsed ? " collapsed" : ""); col.dataset.key = key;
   col.dataset.ref = JSON.stringify(ref);   // voor sleepdoelen (touch-reorder)
   // kleurrijke identiteit zonder pastel-kaart: steelje in de kop krijgt de lijstkleur
   const st = CONFIG.STANDARD_TOPICS.find(s => listKey(s.id) === ref.key);
@@ -1595,10 +1689,8 @@ function makeColumn(ref, list){
     const ttl = document.createElement("span");
     ttl.className = "ttl";
     ttl.textContent = (icon ? icon + " " : "") + nm;
-    if(!collapsed){
-      ttl.style.cursor = "pointer"; ttl.title = "Tik: naam, kleur en volgorde aanpassen — of sleep de kop naar een andere kolom";
-      ttl.onclick = () => openListModal(ref.key);
-    }
+    // v0.27.0: tik op de balk = in-/uitklappen; alleen het avatar-bolletje opent de instellingen
+    ttl.style.cursor = "pointer";
     h.appendChild(ttl);
     // sleep de kop = hele lijst verplaatsen naar de plek van een andere eigen lijst
     h.draggable = true;
@@ -1607,15 +1699,20 @@ function makeColumn(ref, list){
       e.dataTransfer.effectAllowed = "move";
     });
   }
+  // v0.27.0: tik op de hele balk = in-/uitklappen (accordeon); knoppen en avatar vangen hun eigen tik af
+  h.style.cursor = "pointer";
+  h.addEventListener("click", e => {
+    if(e.target.closest("button") || e.target.closest(".av")) return;
+    toggleList(ref.key);
+  });
   if(collapsed){
-    // stub: open-teller + tik op de kop = weer openen
+    // stub: open-teller, gedimd zodat hij niet om de aandacht schreeuwt (kop-tik opent)
     const items0 = visibleItems(ref);
     const open0 = items0.filter(i => !i.done).length;
     const cnt = document.createElement("span");
     cnt.className = "count"; cnt.textContent = open0;
+    cnt.style.opacity = ".5";
     h.appendChild(cnt);
-    h.title = "Tik om te openen (" + open0 + " open)";
-    h.onclick = e => { if(e.target === min) return; toggleList(ref.key); };
   }
   // kop: inhoud links, knoppen rechts — plus-knop als lijn-icoontje helemaal rechts
   const hfill = document.createElement("span");
@@ -1625,9 +1722,9 @@ function makeColumn(ref, list){
   plus.className = "hbtn plus"; plus.innerHTML = ICON.plus; plus.title = "Nieuw item";
   plus.onclick = () => openItemModal(ref, null);
   const min = document.createElement("button");
-  min.className = "hbtn min" + (isMax ? " on" : "");
-  min.innerHTML = collapsed ? ICON.chevDown : (isMax ? ICON.expand : ICON.chevUp);
-  min.title = collapsed ? "Uitklappen" : isMax ? "Terug naar normaal formaat" : "Inklappen — of tik nóg een keer: schermvullend";
+  min.className = "hbtn min";
+  min.innerHTML = collapsed ? ICON.chevDown : ICON.chevUp;
+  min.title = collapsed ? "Uitklappen" : "Inklappen";
   min.onclick = () => cycleCol(ref.key);
   h.appendChild(min);
   // oog: afgevinkte items van déze lijst verbergen (per lijst in te stellen)
@@ -1806,8 +1903,9 @@ function processDates(){
     if(!d) continue;
     const ds = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
     /* terugkerende items kijken met "raw" parse (zonder jaar-aanname): een weekitem
-       dat deze week al voorbij is moet juist wéér een week opschuiven */
-    const raw = it.weekly ? dateOfText(it.text, true) : null;
+       dat deze week al voorbij is moet juist wéér een week opschuiven; een jaaritem
+       (verjaardag) schuift een jaar op */
+    const raw = (it.weekly || it.yearly) ? dateOfText(it.text, true) : null;
     const raws = raw ? raw.getFullYear() + "-" + String(raw.getMonth() + 1).padStart(2, "0") + "-" + String(raw.getDate()).padStart(2, "0") : null;
     if(raws && raws < today){
       // terugkerend: niet afstrepen — datum een week opschuiven (net zover tot hij weer in de toekomst ligt)
@@ -1822,7 +1920,8 @@ function processDates(){
       if(iso2(d2) < today){                    // basis ligt al in de toekomst? dan helemaal niet schuiven
         let guard = 0;
         while(guard++ < 260){
-          d2 = new Date(d2.getFullYear(), d2.getMonth(), d2.getDate() + 7);
+          if(it.yearly) d2 = new Date(d2.getFullYear() + 1, d2.getMonth(), d2.getDate());
+          else d2 = new Date(d2.getFullYear(), d2.getMonth(), d2.getDate() + 7);
           if(iso2(d2) >= today) break;
         }
       }
@@ -1831,7 +1930,7 @@ function processDates(){
       if(nt !== it.text){
         it.text = nt; it.rev = nowISO();
         markDirty(k); acted++;
-        clog("Terugkerend — week opgeschoven naar " + it.text);
+        clog("Terugkerend — " + (it.yearly ? "jaar" : "week") + " opgeschoven naar " + it.text);
       }
     } else if(ds < today){
       it.done = true; it.doneAt = nowISO(); it.rev = nowISO();   // gepasseerd: automatisch afvinken
@@ -2007,6 +2106,13 @@ function visibleItems(ref, expand){
       return String(a.created || "").localeCompare(String(b.created || ""));
     });
   }
+  /* v0.27.0: afgevinkte items van vóór de bekeken dag verbergen — alleen
+     afgevinkte items van de dag zelf blijven zichtbaar (gedimd, zonder streep).
+     Dag-lijsten kijken naar viewDate, vaste lijsten naar vandaag. */
+  const cutoff = ref.date ? viewDate : todayStr();
+  items = items.filter(it => !it.done || String(it.doneAt || "").slice(0,10) >= cutoff);
+  if(ref.key === listKey("dates"))
+    return items.filter(it => !it.done);   // dates: gepasseerd = automatisch afgevinkt = verleden = weg
   if(hideDone[ref.key]) return items.filter(it => !it.done);
   if(ref.key === listKey("boodschappen") && viewDate > todayStr())
     return items.filter(it => !it.done);
@@ -2030,14 +2136,18 @@ let itemdCtx = null;   // { ref, it|null }
 function modeScope(){ return scopeFilter === "w" ? "w" : "p"; }   // nieuwe items volgen de modus; in "alles" standaard privé
 function openItemModal(ref, it){
   itemdCtx = { ref, it, scope: it ? (it.scope || "b") : (listScope(ref.key) !== "b" ? listScope(ref.key) : modeScope()),
-    weekly: !!(it && it.weekly), weeklyOrig: !!(it && it.weekly) };
+    weekly: !!(it && it.weekly), weeklyOrig: !!(it && it.weekly),
+    yearly: !!(it && it.yearly), yearlyOrig: !!(it && it.yearly) };
   document.getElementById("itemdTitle").textContent = it ? "Taak aanpassen" : "Nieuw item — " + listTitle(ref);
   const inp = document.getElementById("itemdInput");
   inp.value = it ? it.text : "";
-  /* terugkerend (wekelijks): in de dates-lijst, bij nieuw én bij bewerken */
+  /* terugkerend (wekelijks/jaarlijks): in de dates-lijst, bij nieuw én bij bewerken */
   const wk = document.getElementById("itemdWeekly");
   wk.hidden = ref.key !== listKey("dates");
   wk.classList.toggle("on", !!(itemdCtx.weekly));
+  const yr = document.getElementById("itemdYearly");
+  yr.hidden = ref.key !== listKey("dates");
+  yr.classList.toggle("on", !!(itemdCtx.yearly));
   const vk = document.getElementById("itemdVak");
   vk.hidden = ref.key !== listKey("dates") || !itemdCtx.weekly;   // chip alleen bij weekitems
   itemdCtx.vak = !!(it && it.vak);
@@ -2051,14 +2161,23 @@ function openItemModal(ref, it){
   setTimeout(() => { inp.focus(); if(it) inp.select(); }, 60);
 }
 /* terugkerend-aan/uit in de item-dialoog: direct op het item, bewaard bij opslaan */
-document.getElementById("itemdWeekly").onclick = () => {
+function itemdSetRepeat(weekly, yearly){
   if(!itemdCtx) return;
-  itemdCtx.weekly = !itemdCtx.weekly;
-  if(itemdCtx.it) itemdCtx.it.weekly = itemdCtx.weekly;   // bewerken: direct op het item…
+  itemdCtx.weekly = !!weekly && !yearly;       // week en jaar sluiten elkaar uit
+  itemdCtx.yearly = !!yearly && !weekly;
   document.getElementById("itemdWeekly").classList.toggle("on", itemdCtx.weekly);
+  document.getElementById("itemdYearly").classList.toggle("on", itemdCtx.yearly);
   document.getElementById("itemdVak").hidden = !itemdCtx.weekly;
-  if(itemdCtx.it) render();   // …en het herhaal-pijltje bij het item meteen actualiseren
-};
+  if(itemdCtx.weekly) itemdCtx.vak = itemdCtx.vak;       // vakantie-chip alleen bij weekitems
+  else itemdCtx.vak = false;
+  if(itemdCtx.it){                                      // bewerken: direct op het item…
+    itemdCtx.it.weekly = itemdCtx.weekly;
+    itemdCtx.it.yearly = itemdCtx.yearly;
+    render();                                           // …en het herhaal-pijltje meteen actualiseren
+  }
+}
+document.getElementById("itemdWeekly").onclick = () => itemdSetRepeat(!itemdCtx.weekly, false);
+document.getElementById("itemdYearly").onclick = () => itemdSetRepeat(false, !itemdCtx.yearly);
 document.getElementById("itemdVak").onclick = () => {
   if(!itemdCtx) return;
   itemdCtx.vak = !itemdCtx.vak;
@@ -2083,7 +2202,7 @@ function itemdAddAnother(){
   const v = (inp.value || "").trim();
   const ctx = itemdCtx || {};
   if(!v || !ctx.ref || ctx.it) return;
-  addItem(ctx.ref, v, ctx.scope, ctx.weekly, ctx.vak);
+  addItem(ctx.ref, v, ctx.scope, ctx.weekly, ctx.vak, ctx.yearly);
   inp.value = "";
   setTimeout(() => inp.focus(), 50);
 }
@@ -2097,26 +2216,27 @@ function itemdSave(keepOpen){
     const newScope = ctx.scope || "b";
     const scopeChanged = (it.scope || "b") !== newScope;
     const weeklyChanged = !!(it.weekly) !== !!ctx.weeklyOrig;
-    if(v !== it.text || scopeChanged || weeklyChanged || (it.weekly && !!it.vak !== !!ctx.vak)){
+    const yearlyChanged = !!(it.yearly) !== !!ctx.yearlyOrig;
+    if(v !== it.text || scopeChanged || weeklyChanged || yearlyChanged || (it.weekly && !!it.vak !== !!ctx.vak)){
       const old = { text: it.text, scope: it.scope };
       const oldTxt = it.text;
       it.text = (ctx.ref && ctx.ref.key === listKey("dates") ? normalizeDateText(v) : v);
-      it.scope = newScope; it.vak = !!ctx.vak; it.rev = nowISO();   // rev: de bewerking (tekst én scope) synct
+      it.scope = newScope; it.vak = !!ctx.vak; it.yearly = !!ctx.yearly; it.rev = nowISO();   // rev: de bewerking (tekst én scope) synct
       pushUndo(() => { it.text = old.text; it.scope = old.scope; saveLocal(); }, [refKey(ctx.ref)]);
       if(it.text !== oldTxt){                   // hernoemen: ook in het (centrale) logboek
         const ol = (oldTxt.length > 24 ? oldTxt.slice(0,24) + "…" : oldTxt);
         const nl = (it.text.length > 24 ? it.text.slice(0,24) + "…" : it.text);
         clog("Hernoemd: '" + ol + "' → '" + nl + "'");
       }
-      if(weeklyChanged){                       // elke week aan/uit via de edit-dialoog
+      if(weeklyChanged || yearlyChanged){                       // herhaling aan/uit via de edit-dialoog
         const wl = (it.text.length > 24 ? it.text.slice(0,24) + "…" : it.text);
-        clog((ctx.weekly ? "Elke week aan: '" : "Elke week uit: '") + wl + "'");
+        clog((ctx.weekly ? "Elke week aan: '" : ctx.yearly ? "Elk jaar aan: '" : "Herhaling uit: '") + wl + "'");
       }
       focusItemId = it.id;                    // bewerkt item: opnieuw in beeld scrollen
       render(); markDirty(refKey(ctx.ref));
     }
   } else {
-    addItem(ctx.ref, v, ctx.scope, ctx.weekly, ctx.vak);
+    addItem(ctx.ref, v, ctx.scope, ctx.weekly, ctx.vak, ctx.yearly);
     if(keepOpen){                                    // toevoegen en doortypen: focus blijft in het venster
       const inp = document.getElementById("itemdInput");
       inp.value = ""; setTimeout(() => inp.focus(), 50);
@@ -2134,7 +2254,7 @@ function itemdMove(){
   if(ctx.ref && ctx.it) showMoveMenu(ctx.ref, ctx.it);   // gecentreerd venstermenu
 }
 
-function addItem(ref, value, scope, weekly, vak){
+function addItem(ref, value, scope, weekly, vak, yearly){
   let v = (value || "").trim(); if(!v) return;
   if(ref.key === listKey("dates")) v = normalizeDateText(v);   // "ma zwem" → "17-11 zwem", "13 12" → "13-12"
   /* datum getypt in een dagdeel-lijst? → hoort in Dates (vergeet-mij-niet),
@@ -2142,19 +2262,19 @@ function addItem(ref, value, scope, weekly, vak){
   if(ref.date && looksLikeDate(v)){
     clog("Datum herkend → naar Dates: " + v);
     toast("Naar Dates — dit is een datum");
-    addItem({ key: listKey("dates") }, v, scope, false, vak);
+    addItem({ key: listKey("dates") }, v, scope, false, vak, !!yearly);
     return;
   }
   const items = refArr(ref);
   const it = { id: uid(), text: v, done:false, doneAt:null, created: nowISO(), rev: nowISO(),
-               scope: scope || "b", weekly: !!weekly, vak: !!(vak && weekly) };
+               scope: scope || "b", weekly: !!weekly, vak: !!(vak && weekly), yearly: !!(yearly && !weekly) };
   items.push(it);
   pushUndo(() => { refArr(ref).splice(refArr(ref).findIndex(x => x.id === it.id), 1); saveLocal(); }, [refKey(ref)]);
   focusItemId = it.id;                       // nieuw item: scroll het in beeld
   render(); markDirty(refKey(ref));
   const vlabel = (v.length > 24 ? v.slice(0,24) + "…" : v);
   offerUndo("Toegevoegd: " + vlabel);
-  clog("Toegevoegd: '" + vlabel + "' → " + listTitle(ref) + (weekly ? " · elke week" : ""));
+  clog("Toegevoegd: '" + vlabel + "' → " + listTitle(ref) + (weekly ? " · elke week" : yearly ? " · elk jaar" : ""));
 }
 function deleteItem(ref, it){
   const items = refArr(ref);
@@ -2249,9 +2369,9 @@ function makeItem(ref, it){
   el.addEventListener("touchend", e => endTouchLift(e));
   // terugkerend (elke week): klein herhaal-icoontje naast de tekst, vóór de prullenbak
   let rep = null;
-  if(isDates && it.weekly){
+  if(isDates && (it.weekly || it.yearly)){
     rep = document.createElement("span");
-    rep.className = "rep"; rep.title = "Terugkerend — elke week";
+    rep.className = "rep"; rep.title = it.yearly ? "Terugkerend — elk jaar" : "Terugkerend — elke week";
     rep.innerHTML = ICON.repeat;
   }
   // prullenbak = eerst markeren (kruis), nóg een keer = verwijderen; bewerken = tik op de tekst
@@ -2468,9 +2588,13 @@ document.getElementById("loginNo").onclick = () => {
   document.getElementById("login").close();
   toast("Lokaal — sync later via ☁️ rechtsboven of ☰ → Inloggen");
 };
-document.getElementById("syncBtn").onclick = () => {
-  if(accessToken){ pushDirty(); pull(true); toast("Sync nu…"); }
-  else document.getElementById("login").showModal();
+/* wolkje = sync-popup met status + meldingen (v0.28.0); handmatig syncen kan binnenin */
+document.getElementById("syncBtn").onclick = () => openSyncPopup();
+document.getElementById("syncdClose").onclick = () => document.getElementById("syncd").close();
+document.getElementById("syncdNow").onclick = () => {
+  if(!accessToken){ document.getElementById("syncd").close(); document.getElementById("login").showModal(); return; }
+  pushDirty(); pull(true);
+  pushSyncMsg("Handmatige sync gestart", "#60a5fa");
 };
 function dayPartByTime(){ const h = new Date().getHours(); return h < 12 ? "ochtend" : h < 18 ? "middag" : "avond"; }
 document.getElementById("fab").onclick = () => {
@@ -2710,8 +2834,8 @@ document.addEventListener("visibilitychange", () => {
   }
 });
 
-/* tik buiten een dialoogvenster = sluiten (net als het kruisje rechtsboven) */
-for(const did of ["login","logd","newlist","fabd","devd","itemd","listd","menu","devicesd"]){
+/* tik buiten een dialoogvenster = sluiten (net als het kruisje linksboven) */
+for(const did of ["login","logd","newlist","fabd","devd","itemd","listd","menu","devicesd","syncd"]){
   const dg = document.getElementById(did);
   if(dg) dg.addEventListener("click", e => { if(e.target === dg) dg.close(); });
 }
