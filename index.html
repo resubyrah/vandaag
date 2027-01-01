@@ -484,7 +484,7 @@ if(window.matchMedia) try{
 /* ============ VERSIONERING ============ */
 /* Bij elke release: dit verhogen (semantic: breaking.feature.fix)
    én de cache-naam in sw.js mee-verhogen. */
-const VERSION = "0.31.0";
+const VERSION = "0.31.1";
 
 /* Google-login opent soms een extra tabblad dat niet vanzelf sluit (zeker op
    iPhone/PWA). Zijn wij zo'n hulptabblad (window.opener bestaat), dan sluiten
@@ -1056,6 +1056,7 @@ async function pull(force){
   try{
     const r = await api("getAll");
     const files = r.files || {};
+    lastPullFiles = files;
     if(files.audit && files.audit.entries) state.audit = files.audit.entries;   // sync-recepten bewaren
     if(files.log && Array.isArray(files.log.entries)) state.dlog = files.log.entries;   // centraal logboek
     let changed = false;
@@ -1178,12 +1179,32 @@ async function pull(force){
   }
 }
 /* ---------- totaal sync: alles als dirty markeren, outer-join pushen, dan pullen ---------- */
+/* v0.31.1: is de lokale inhoud van een key identiek aan de server-kopie uit de
+   laatste pull? Dan hoeft hij niet gepusht te worden — de reparatie duwt nu
+   alleen de keys die écht verschillen (scheelt een quota-burst tientallen puts) */
+function payloadEquals(k, srv){
+  if(!srv) return false;
+  const p = payloadFor(k);
+  if(k === "meta")
+    return JSON.stringify(p.removedTopics || {}) === JSON.stringify(srv.removedTopics || {})
+        && JSON.stringify(p.dayGone || {}) === JSON.stringify(srv.dayGone || {});
+  const pa = JSON.stringify({ items: p.items, gone: p.gone, name: p.name, color: p.color || null, scope: p.scope || "b" });
+  const sb = k.startsWith("day:")
+    ? JSON.stringify({ items: srv.items || {}, gone: srv.gone || [], name: srv.name, color: srv.color || null, scope: srv.scope || "b" })
+    : JSON.stringify({ items: srv.items || [], gone: srv.gone || [], name: srv.name, color: srv.color || null, scope: srv.scope || "b" });
+  return pa === sb;
+}
 async function fullSync(){
   if(!accessToken){ document.getElementById("login").showModal(); return; }
   toast("Totaal sync — alles samenvoegen met Drive…");
+  /* eerst de server in lokaal samenvoegen (outer join, niets gaat verloren):
+     daarna hoeven alleen keys met een écht verschil gepusht te worden */
+  const pulled = await pull(true);
   for(const d of Object.keys(state.days)) if(state.days[d]) dirtyKeys.add("day:" + d);
   for(const k of Object.keys(state.lists)) if(state.lists[k]) dirtyKeys.add(k);
   if(Object.keys(state.removedTopics || {}).length) dirtyKeys.add("meta");   // verwijderde lijsten doorgeven
+  if(pulled && lastPullFiles)
+    for(const k of [...dirtyKeys]) if(payloadEquals(k, lastPullFiles[k])) dirtyKeys.delete(k);
   saveLocal(); updateCloudDot(); updateSyncBar("synchroniseren…");
   try{
     await pushDirty();
@@ -1223,6 +1244,7 @@ function updateSyncBar(txt){
 }
 let lastSyncTime = "";
 let lastPullOk = false;   // werd de laatste pull geaccepteerd? pas dan mag de status groen
+let lastPullFiles = null; // v0.31.1: server-kopie van de laatste geslaagde pull (voor de slimme reparatie)
 /* popup-venster: statusregel + laatste meldingen; vers als hij open staat */
 function renderSyncPopup(){
   const d = document.getElementById("syncd");
