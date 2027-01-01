@@ -485,7 +485,7 @@ if(window.matchMedia) try{
 /* ============ VERSIONERING ============ */
 /* Bij elke release: dit verhogen (semantic: breaking.feature.fix)
    én de cache-naam in sw.js mee-verhogen. */
-const VERSION = "0.32.0";
+const VERSION = "0.32.2";
 
 /* Google-login opent soms een extra tabblad dat niet vanzelf sluit (zeker op
    iPhone/PWA). Zijn wij zo'n hulptabblad (window.opener bestaat), dan sluiten
@@ -908,6 +908,16 @@ function markDirty(key){
     if(!markDirty._hint){ markDirty._hint = true; toast("Lokaal bewaard — sync met Drive via ☰ → Inloggen"); }
     return;
   }
+  if(Date.now() < syncPausedUntil){
+    /* v0.32.1: backoff-pauze actief — de countdown "over 3 s" was misleidend:
+       de debounced push startte dan stilletjes niet. Eerlijk tonen wanneer de
+       volgende poging komt (de backoff-timer doet die poging vanzelf). */
+    updateSyncBar("sync wacht na fouten — nieuwe poging over "
+      + Math.max(1, Math.round((syncPausedUntil - Date.now()) / 1000)) + " s");
+    clearTimeout(pushTimer);
+    pushTimer = setTimeout(pushDirty, Math.max(1000, syncPausedUntil - Date.now()));
+    return;
+  }
   startSyncCountdown(SYNC_DEBOUNCE_S);
   clearTimeout(pushTimer);
   pushTimer = setTimeout(pushDirty, SYNC_DEBOUNCE_S * 1000);
@@ -1071,8 +1081,8 @@ async function pull(force){
     const r = await api("getAll");
     const files = r.files || {};
     lastPullFiles = files;
-    if(files.audit && files.audit.entries) state.audit = files.audit.entries;   // sync-recepten bewaren
-    if(files.log && Array.isArray(files.log.entries)) state.dlog = files.log.entries;   // centraal logboek
+    if(files.audit && files.audit.entries) state.audit = files.audit.entries;   // nog meekombaar (oude backend); nieuw: getLogs
+    if(files.log && Array.isArray(files.log.entries)) state.dlog = files.log.entries;   // centraal logboek (idem)
     let changed = false;
     for(const k of Object.keys(files)){
       const srv = files[k];
@@ -1336,8 +1346,24 @@ function logSections(){
     recepten: { label: "Sync-recepten", txt: audit || "(nog geen puts geregistreerd)" }
   };
 }
+/* v0.32.2: centraal logboek + sync-recepten komen NIET meer mee met elke pull —
+   de backend (v0.5.5) houdt ze buiten getAll. Worden alleen opgehaald als het
+   logboek opent (actie "getLogs", max 1x per 5 min; put/del verversen server-side) */
+let lastLogsFetch = 0;
+async function fetchLogs(force){
+  if(!accessToken) return;
+  if(!force && Date.now() - lastLogsFetch < 300000) return;
+  lastLogsFetch = Date.now();
+  try{
+    const r = await api("getLogs");
+    if(Array.isArray(r.log)) state.dlog = r.log;
+    if(Array.isArray(r.audit)) state.audit = r.audit;
+    renderLogTabs();   // ververs terwijl het logvenster open staat
+  }catch(err){ log("logboek ophalen (getLogs) mislukt", err); }
+}
 function showLog(){
   renderLogTabs();
+  fetchLogs();
   document.getElementById("logd").showModal();
 }
 function renderLogTabs(){
