@@ -320,8 +320,9 @@ dialog#logd{max-width:min(94vw,780px)}
 <dialog id="logd">
   <h3>Logboek</h3>
   <p>Nieuwste eerst. Fouten staan ook in de browserconsole (F12 → Console; Mac: ⌘⌥J).</p>
+  <div id="logTabs" style="display:flex;gap:6px;flex-wrap:wrap;margin:0 0 10px"></div>
   <div id="logBox" style="max-height:50vh;overflow:auto;background:#0f172a;color:#e2e8f0;
-    border-radius:10px;padding:10px;font:11px/1.5 ui-monospace,monospace"></div>
+    border-radius:10px;padding:10px;font:11px/1.5 ui-monospace,monospace;white-space:pre-wrap"></div>
   <div style="margin-top:14px">
     <button class="btn pri" id="logClose">Sluiten</button>
   </div>
@@ -484,7 +485,7 @@ if(window.matchMedia) try{
 /* ============ VERSIONERING ============ */
 /* Bij elke release: dit verhogen (semantic: breaking.feature.fix)
    én de cache-naam in sw.js mee-verhogen. */
-const VERSION = "0.31.1";
+const VERSION = "0.32.0";
 
 /* Google-login opent soms een extra tabblad dat niet vanzelf sluit (zeker op
    iPhone/PWA). Zijn wij zo'n hulptabblad (window.opener bestaat), dan sluiten
@@ -852,12 +853,25 @@ function itemSummary(k){
 }
 
 async function api(action, key, data, logEntries){
-  const res = await fetch(CONFIG.SCRIPT_URL, {
-    method: "POST",
-    headers: { "Content-Type": "text/plain;charset=utf-8" },
-    body: JSON.stringify({ action, key, data, token: accessToken, device: deviceId(),
-      log: (logEntries && logEntries.length) ? logEntries : undefined })
-  });
+  /* v0.32.0: time-out van 25 s met een herkenbare melding — een trage server
+     liet de fetch "Load failed"/"Failed to fetch" geven zonder aanwijsbare reden */
+  let signal = null, timer = null;
+  try { if(typeof AbortController !== "undefined"){ const ac = new AbortController(); signal = ac.signal; timer = setTimeout(() => ac.abort(), 25000); } }catch(e){}
+  let res;
+  try{
+    res = await fetch(CONFIG.SCRIPT_URL, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify({ action, key, data, token: accessToken, device: deviceId(),
+        log: (logEntries && logEntries.length) ? logEntries : undefined }),
+      signal: signal
+    });
+  }catch(fetchErr){
+    if(signal && signal.aborted) throw new Error("time-out (server reageerde niet binnen 25 s)");
+    throw fetchErr;
+  }finally{
+    if(timer) clearTimeout(timer);
+  }
   if(!res.ok) throw new Error("HTTP " + res.status);
   const r = await res.json();
   if(r && r.ok === false && r.error === "locked") throw new Error("locked");
@@ -1044,7 +1058,7 @@ async function pushDirty(){
     syncPausedUntil = Date.now() + wait;
     updateSyncBar(msg === "locked"
       ? "tijdelijk geblokkeerd — over " + Math.round(wait/1000) + " s opnieuw"
-      : "sync mislukt — probeert over " + Math.round(wait/1000) + " s opnieuw");
+      : "sync mislukt — probeert over " + Math.round(wait/1000) + " s opnieuw", msg);   // v0.32.0: exacte reden in de popup
     clearTimeout(retryTimer);
     retryTimer = setTimeout(pushDirty, wait);
   }
@@ -1173,7 +1187,7 @@ async function pull(force){
       updateSyncBar("pull mislukt — Google-verificatie, probeert opnieuw");
     } else {
       clog("Pull mislukt: " + (msg || "onbekende fout") + " — probeert zo opnieuw");
-      updateSyncBar("pull mislukt — probeert opnieuw");
+      updateSyncBar("pull mislukt — probeert opnieuw", msg || "onbekende fout");   // v0.32.0: exacte reden in de popup
     }
     return false;
   }
@@ -1218,17 +1232,17 @@ async function fullSync(){
    meldingen in syncMsgs; allebei zichtbaar in het popup-venster (wolkje). */
 let syncState = { dot:"#9ca3af", label:"nog niet gesynchroniseerd" };
 let syncMsgs = [];   // {t, txt, dot} — nieuwste eerst
-function pushSyncMsg(txt, dot){
+function pushSyncMsg(txt, dot, detail){   // v0.32.0: optionele detail-regel (exacte fout) onder de melding
   if(!txt) return;
   if(txt.indexOf("synchroniseren") === 0 || txt === "syncing…") return;   // countdown/process: geen ruis
   if(syncMsgs[0] && syncMsgs[0].txt === txt && syncMsgs[0].t === new Date().toTimeString().slice(0,5)) return;
   if(!dot) dot = /mislukt|geblokkeerd|geweigerd/.test(txt) ? "#ef4444" : txt === "gesynchroniseerd" ? "#22c55e" : "#9ca3af";
-  syncMsgs.unshift({ t: new Date().toTimeString().slice(0,5), txt, dot });
+  syncMsgs.unshift({ t: new Date().toTimeString().slice(0,5), txt, dot, detail: detail || "" });
   if(syncMsgs.length > 25) syncMsgs.length = 25;
   renderSyncPopup();
 }
-function updateSyncBar(txt){
-  if(txt) pushSyncMsg(txt);
+function updateSyncBar(txt, detail){
+  if(txt) pushSyncMsg(txt, null, detail);
   if(!accessToken){ syncState = { dot:"#ef4444", label:"niet ingelogd" }; updateCloudDot(); renderSyncPopup(); return; }
   const now = new Date().toTimeString().slice(0,5);
   if(txt === "gesynchroniseerd") lastSyncTime = now;
@@ -1259,7 +1273,8 @@ function renderSyncPopup(){
     for(const m of syncMsgs){
       const row = document.createElement("div");
       row.innerHTML = '<span style="color:var(--muted);font-size:11px;font-variant-numeric:tabular-nums">' + m.t + '</span> '   /* v0.30.0: tijd duidelijk leesbaar (was var(--line): te donker in darkmode) */
-        + '<span class="sdot" style="background:' + (m.dot || "#9ca3af") + '"></span>' + m.txt;
+        + '<span class="sdot" style="background:' + (m.dot || "#9ca3af") + '"></span>' + m.txt
+        + (m.detail ? '<span style="display:block;margin-left:18px;font-size:11px;opacity:.75;white-space:normal">' + String(m.detail).slice(0, 300) + '</span>' : "");   /* v0.32.0: exacte foutreden */
       box.appendChild(row);
     }
   }
@@ -1289,14 +1304,14 @@ function toast(msg, actionEl){
   t.classList.add("show");
   clearTimeout(t._h); t._h = setTimeout(()=>{ t.classList.remove("show"); setTimeout(()=>{ t.textContent=""; }, 300); }, 3400);
 }
-function showLog(){
-  const box = document.getElementById("logBox");
+/* v0.32.0: logboek met tabs — centraal / offline / dit apparaat / sync-recepten;
+   de gekozen tab wordt bewaard (localStorage) */
+let logTab = (() => { try { return localStorage.getItem("vandaag_logtab") || "centraal"; } catch(e){ return "centraal"; } })();
+function logSections(){
   const today = todayStr() + " ";
   const localTxt = (state.log || []).slice().reverse().map(line =>
-    // regels van vandaag: datum weglaten, alleen tijd + device; oudere regels datum laten staan
     line.startsWith(today) ? line.slice(today.length) : line
   ).join("\n") || "(leeg logboek)";
-  // centraal logboek eerst: alle apparaten, chronologisch wat er gebeurd is
   const dlog = (state.dlog || []).slice().reverse().map(e => {
     const d = new Date(e.t);
     const dt = d.toLocaleDateString("nl-NL", { day:"numeric", month:"short" });
@@ -1304,27 +1319,46 @@ function showLog(){
       + d.toLocaleTimeString("nl-NL", { hour:"2-digit", minute:"2-digit" })
       + "  " + (e.device || "?") + "  " + (e.msg || "");
   }).join("\n");
-  let out = "";
-  if(dlog) out += "── centraal logboek (Drive, alle apparaten) ──\n" + dlog + "\n\n";
-  // centrale regels van dít apparaat die nog niet naar Drive konden (offline / sync-stil)
   const pend = (state.clog || []).map(e => {
     const d = new Date(e.t);
     return d.toLocaleTimeString("nl-NL", { hour:"2-digit", minute:"2-digit" })
       + "  " + (e.device || "?") + "  " + (e.msg || "");
   }).join("\n");
-  if(pend) out += "── nog te synchroniseren (offline, dit apparaat) ──\n" + pend + "\n\n";
-  out += "── dit apparaat ──\n" + localTxt;
-  const audit = (state.audit || []).slice().reverse().slice(0, 30);
-  if(audit.length){
-    out += "\n\n── sync-recepten (per put) ──\n";
-    out += audit.map(a => {
-      const d = new Date(a.t);
-      return d.toLocaleDateString("nl-NL") + " " + d.toTimeString().slice(0,5)
-        + "  " + a.key + "  ← " + (a.device || "?");
-    }).join("\n");
-  }
-  box.textContent = out;
+  const audit = (state.audit || []).slice().reverse().slice(0, 100).map(a => {
+    const d = new Date(a.t);
+    return d.toLocaleDateString("nl-NL") + " " + d.toTimeString().slice(0,5)
+      + "  " + a.key + "  ← " + (a.device || "?");
+  }).join("\n");
+  return {
+    centraal: { label: "Centraal", txt: dlog || "(nog geen centrale regels — komt binnen via sync)" },
+    offline:  { label: "Offline (" + (state.clog || []).length + ")", txt: pend || "(niets op offline-stapel)" },
+    apparaat: { label: "Dit apparaat", txt: localTxt },
+    recepten: { label: "Sync-recepten", txt: audit || "(nog geen puts geregistreerd)" }
+  };
+}
+function showLog(){
+  renderLogTabs();
   document.getElementById("logd").showModal();
+}
+function renderLogTabs(){
+  const secs = logSections();
+  if(!secs[logTab]) logTab = "centraal";
+  const bar = document.getElementById("logTabs");
+  bar.innerHTML = "";
+  for(const [id, sec] of Object.entries(secs)){
+    const b = document.createElement("button");
+    b.className = "btn sec" + (id === logTab ? " on" : "");
+    b.style.fontSize = "13px";
+    b.style.padding = "6px 12px";
+    b.textContent = sec.label;
+    b.onclick = () => {
+      logTab = id;
+      try { localStorage.setItem("vandaag_logtab", id); } catch(e){}
+      renderLogTabs();
+    };
+    bar.appendChild(b);
+  }
+  document.getElementById("logBox").textContent = secs[logTab].txt;
 }
 
 /* ============================================================
