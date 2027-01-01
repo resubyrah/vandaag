@@ -485,7 +485,7 @@ if(window.matchMedia) try{
 /* ============ VERSIONERING ============ */
 /* Bij elke release: dit verhogen (semantic: breaking.feature.fix)
    én de cache-naam in sw.js mee-verhogen. */
-const VERSION = "0.32.2";
+const VERSION = "0.32.3";
 
 /* Google-login opent soms een extra tabblad dat niet vanzelf sluit (zeker op
    iPhone/PWA). Zijn wij zo'n hulptabblad (window.opener bestaat), dan sluiten
@@ -854,7 +854,12 @@ function itemSummary(k){
 
 async function api(action, key, data, logEntries){
   /* v0.32.0: time-out van 25 s met een herkenbare melding — een trage server
-     liet de fetch "Load failed"/"Failed to fetch" geven zonder aanwijsbare reden */
+     liet de fetch "Load failed"/"Failed to fetch" geven zonder aanwijsbare reden
+     v0.32.3: hoe lang de aanroep duurde zit nu in de foutmelding, en tijdens
+     de aanroep telt de statusbalk live mee ("X s bezig") i.p.v. stil te hangen */
+  const t0 = Date.now();
+  const durS = () => ((Date.now() - t0) / 1000).toFixed(1);
+  startBusy();
   let signal = null, timer = null;
   try { if(typeof AbortController !== "undefined"){ const ac = new AbortController(); signal = ac.signal; timer = setTimeout(() => ac.abort(), 25000); } }catch(e){}
   let res;
@@ -867,16 +872,55 @@ async function api(action, key, data, logEntries){
       signal: signal
     });
   }catch(fetchErr){
-    if(signal && signal.aborted) throw new Error("time-out (server reageerde niet binnen 25 s)");
+    if(signal && signal.aborted) throw new Error("time-out (server reageerde niet binnen 25 s; duurde " + durS() + " s)");
     throw fetchErr;
   }finally{
     if(timer) clearTimeout(timer);
+    stopBusy();
   }
-  if(!res.ok) throw new Error("HTTP " + res.status);
+  if(!res.ok) throw new Error("HTTP " + res.status + " na " + durS() + " s");
   const r = await res.json();
   if(r && r.ok === false && r.error === "locked") throw new Error("locked");
-  if(r && r.ok === false) throw new Error(r.error || "onbekende serverfout");
+  if(r && r.ok === false) throw new Error((r.error || "onbekende serverfout") + " (na " + durS() + " s)");
   return r;
+}
+/* v0.32.3: live "X s bezig"-teller in de statusregel zodra een server-aanroep
+   loopt — de "over 3 s"-countdown bleef eerst stilstaand hangen tijdens een
+   trage/time-out aanroep; nu zie je dat er écht verbinding wordt gemaakt */
+let busyIv = null, busyT0 = 0;
+function startBusy(label){
+  busyT0 = Date.now();
+  stopBusyIv();
+  const tick = () => {
+    const s = Math.round((Date.now() - busyT0) / 1000);
+    syncState = { dot: "#60a5fa", label: (label || "synchroniseren") + "… " + s + " s bezig" + (lastSyncTime ? " · " + lastSyncTime : "") };
+    updateCloudDot(); renderSyncPopup();
+  };
+  tick();
+  busyIv = setInterval(tick, 1000);
+}
+function stopBusyIv(){ if(busyIv){ clearInterval(busyIv); busyIv = null; } }
+function stopBusy(){ stopBusyIv(); }
+/* v0.32.3: na een sync-fout meteen een goedkope health-check naar de backend
+   (GET /exec = doGet, raakt GEEN Drive, dus geen quota). Zo staat in het
+   logboek welke backend-versie live is en of de server überhaupt reageert. */
+let lastHealthCheck = 0;
+async function logBackendHealth(reason){
+  if(!accessToken) return;
+  if(Date.now() - lastHealthCheck < 120000) return;   // max 1× per 2 min
+  lastHealthCheck = Date.now();
+  const t0 = Date.now();
+  try{
+    const ac = new AbortController(); const tm = setTimeout(() => ac.abort(), 10000);
+    const res = await fetch(CONFIG.SCRIPT_URL, { method: "GET", cache: "no-store", signal: ac.signal });
+    clearTimeout(tm);
+    const r = await res.json();
+    log("Backend-check (" + reason + "): server reageert — backend-versie " + (r.version || "?")
+      + ", doGet " + ((Date.now() - t0) / 1000).toFixed(1) + " s");
+  }catch(e){
+    log("Backend-check (" + reason + "): doGet reageert NIET (na " + ((Date.now() - t0) / 1000).toFixed(1) + " s)"
+      + (e && e.message ? " — " + e.message : ""), e);
+  }
 }
 /* ============================================================
    Optimistic syncing
@@ -1054,6 +1098,7 @@ async function pushDirty(){
   }catch(e){
     const msg = (e && e.message) || "";
     log("Sync mislukt (" + dirtyKeys.size + " key(s) blijven lokaal)", e);
+    logBackendHealth("sync-fout");   // v0.32.3: welke backend-versie draait er echt?
     clog("Sync mislukt: " + (msg === "locked" ? "server rem actief (te veel mislukte pogingen)" : msg || "onbekende fout")
       + " — " + dirtyKeys.size + " wijziging(en) wachten lokaal");
     if(msg === "unauthorized"){
@@ -1196,6 +1241,7 @@ async function pull(force){
       clog("Pull mislukt: Google-verificatie tijdelijk onbereikbaar" + (detail ? " (" + detail + ")" : "") + " — probeert zo opnieuw");
       updateSyncBar("pull mislukt — Google-verificatie, probeert opnieuw");
     } else {
+      logBackendHealth("pull-fout");   // v0.32.3: welke backend-versie draait er echt?
       clog("Pull mislukt: " + (msg || "onbekende fout") + " — probeert zo opnieuw");
       updateSyncBar("pull mislukt — probeert opnieuw", msg || "onbekende fout");   // v0.32.0: exacte reden in de popup
     }
