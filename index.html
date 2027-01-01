@@ -131,6 +131,9 @@ html.mobil #board, html.mobil #datesDrawer{max-width:100vw}
 .add input:focus{outline:none;border-color:var(--accent);background:var(--card)}
 #itemdScope .btn,#listdScope .btn{flex:1;font-size:13px;padding:6px 4px;margin:0}
 #itemdScope .btn.on,#listdScope .btn.on{background:var(--accent-soft);color:var(--accent);font-weight:700}
+/* v0.30.1: chips (Elke week / Elk jaar / Vakantie / Dim) duidelijk actief:
+   blauw tintje + dikke accentrand; padding compenseert de rand zodat de knop niet verspringt */
+.btn.sec.on{background:var(--accent-soft);color:var(--accent);border:2px solid var(--accent);padding:9px 16px;font-weight:700}
 /* weekdag+datum in de Dates-lijst + gedimde werk-items in de alles-stand;
    item-tekst is klikbaar voor bewerken (potlood is weg) */
 .wdblock{flex:none;display:flex;flex-direction:column;align-items:center;gap:1px;margin-right:4px;
@@ -233,8 +236,6 @@ dialog p{color:var(--muted);font-size:13.5px;margin:0 0 12px}
 .btn{border:none;border-radius:12px;padding:11px 18px;font-size:15px;font-weight:600;cursor:pointer;margin:0 4px;font-family:inherit}
 .btn.pri{background:var(--accent);color:#fff}
 .btn.sec{background:var(--hover);color:var(--ink)}
-/* v0.30.1: actieve chip-knop duidelijk zichtbaar (Elk week/jaar, Vakantie, Dim): gevuld + wit */
-.btn.sec.on{background:var(--accent);color:#fff;font-weight:700}
 .btn svg{vertical-align:-3px;margin-right:6px}
 #menuBox{display:flex;flex-direction:column;gap:8px}
 #menuBox .btn{width:100%;margin:0}
@@ -381,8 +382,8 @@ dialog#logd{max-width:min(94vw,780px)}
       <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
       Vakantie
     </button>
-    <button class="btn sec" id="itemdMine" hidden title="Aan: dit dates-item wordt gedimd getoond, net als feestdagen. Uit (standaard): gewoon vol zichtbaar">
-      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><circle cx="12" cy="12" r="4"/><path d="M2 12h2M20 12h2M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+    <button class="btn sec" id="itemdDim" hidden title="Aan: dit dates-item wordt gedimd getoond, net als feestdagen (standaard uit)">
+      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18Z"/></svg>
       Dim
     </button>
   </div>
@@ -483,7 +484,7 @@ if(window.matchMedia) try{
 /* ============ VERSIONERING ============ */
 /* Bij elke release: dit verhogen (semantic: breaking.feature.fix)
    én de cache-naam in sw.js mee-verhogen. */
-const VERSION = "0.30.1";
+const VERSION = "0.31.0";
 
 /* Google-login opent soms een extra tabblad dat niet vanzelf sluit (zeker op
    iPhone/PWA). Zijn wij zo'n hulptabblad (window.opener bestaat), dan sluiten
@@ -1927,22 +1928,12 @@ function processDates(){
       }
       continue;
     }
-    const d = dateOfText(it.text, true);   // lopend jaar lezen (geen jaaraanname)
+    /* v0.30.1: lopend jaar (geen +1-jaar-aanname) — een EENMALIGE datum die
+       gepasseerd is hoort afgevinkst/verborgen, niet te herleven naar "dit jaar".
+       Alleen met "Elk jaar"/"Elke week" actief schuift een datum vooruit. */
+    const d = dateOfText(it.text, true);
     if(!d) continue;
-    const isoOf_ = dt => dt.getFullYear() + "-" + String(dt.getMonth() + 1).padStart(2, "0") + "-" + String(dt.getDate()).padStart(2, "0");
-    let base = d;
-    if(!yearOfText(it.text)){   // v0.30.1: GEEN jaartal in de tekst → zonder "Elk jaar" herhaalt een date zich niet
-      /* de bedoelde datum = de eerstvolgende (dag, maand) op of ná het aanmaakmoment.
-         Lig die achter ons (en geen it.yearly — die zitten in de terugkerend-tak hierboven),
-         dan wordt het item afgevinkt i.p.v. dat het elk jaar weer als "volgende" opduikt. */
-      const cr = it.created ? new Date(it.created) : null;
-      if(cr){
-        let docc = new Date(cr.getFullYear(), d.getMonth(), d.getDate());
-        if(docc.getTime() < cr.getTime() - 864e5) docc = new Date(docc.getFullYear() + 1, docc.getMonth(), docc.getDate());
-        base = docc;
-      }
-    }
-    const ds = isoOf_(base);
+    const ds = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
     /* terugkerende items kijken met "raw" parse (zonder jaar-aanname): een weekitem
        dat deze week al voorbij is moet juist wéér een week opschuiven; een jaaritem
        (verjaardag) schuift een jaar op */
@@ -2180,7 +2171,7 @@ function openItemModal(ref, it){
     weekly: !!(it && it.weekly), weeklyOrig: !!(it && it.weekly),
     yearly: !!(it && it.yearly), yearlyOrig: !!(it && it.yearly),
     origText: it ? it.text : "",
-    dim: it ? !!(it.dim || it.mine === false) : false };   // v0.30.1 "Dim"-chip: default UIT; aan = gedimd (als feestdagen)
+    dim: !!(it && (it.dim || it.mine === false)) };   // v0.30.1 "Dim"-chip: default UIT; aan = gedimd (als feestdagen); mine=false (v0.30.0) = ook dim
   document.getElementById("itemdTitle").textContent = it ? "Taak aanpassen" : "Nieuw item — " + listTitle(ref);
   const inp = document.getElementById("itemdInput");
   inp.value = it ? it.text : "";
@@ -2195,9 +2186,9 @@ function openItemModal(ref, it){
   vk.hidden = ref.key !== listKey("dates") || !itemdCtx.weekly;   // chip alleen bij weekitems
   itemdCtx.vak = !!(it && it.vak);
   vk.classList.toggle("on", !!(itemdCtx.vak));
-  const mn = document.getElementById("itemdMine");          // v0.30.1: "Dim"-chip, alleen in Dates
+  const mn = document.getElementById("itemdDim");           // v0.30.1: "Dim"-chip, alleen in Dates, default uit
   mn.hidden = ref.key !== listKey("dates");
-  mn.classList.toggle("on", itemdCtx.dim);
+  mn.classList.toggle("on", !!(itemdCtx.dim));
   document.getElementById("itemdMove").hidden = !it;
   document.getElementById("itemdDel").hidden = !it;
   document.getElementById("scopeB").hidden = false;  // "beide" ook bij bewerken: bv. een dates-item (vakantie) geldt voor privé én werk
@@ -2229,16 +2220,14 @@ document.getElementById("itemdVak").onclick = () => {
   itemdCtx.vak = !itemdCtx.vak;
   document.getElementById("itemdVak").classList.toggle("on", itemdCtx.vak);
 };
-/* v0.30.1: "Dim"-chip (Dates, default uit; aan = gedimd tonen, als feestdagen) —
+/* v0.30.1: "Dim"-chip (Dates, default uit; aan = gedimd tonen) —
    bij bewerken direct op het item toepassen en bewaren */
-document.getElementById("itemdMine").onclick = () => {
+document.getElementById("itemdDim").onclick = () => {
   if(!itemdCtx) return;
   itemdCtx.dim = !itemdCtx.dim;
-  document.getElementById("itemdMine").classList.toggle("on", itemdCtx.dim);
+  document.getElementById("itemdDim").classList.toggle("on", itemdCtx.dim);
   if(itemdCtx.it){
-    if(itemdCtx.dim) itemdCtx.it.dim = true;
-    else { delete itemdCtx.it.dim; }
-    delete itemdCtx.it.mine;                      // oude v0.30.0-vlag opruimen
+    if(itemdCtx.dim) itemdCtx.it.dim = true; else delete itemdCtx.it.dim;
     itemdCtx.it.rev = nowISO();
     render(); markDirty(refKey(itemdCtx.ref));
   }
@@ -2262,7 +2251,7 @@ function itemdAddAnother(){
   const v = (inp.value || "").trim();
   const ctx = itemdCtx || {};
   if(!v || !ctx.ref || ctx.it) return;
-  addItem(ctx.ref, v, ctx.scope, ctx.weekly, ctx.vak, ctx.yearly, undefined, ctx.dim);
+  addItem(ctx.ref, v, ctx.scope, ctx.weekly, ctx.vak, ctx.yearly, ctx.dim);
   inp.value = "";
   setTimeout(() => inp.focus(), 50);
 }
@@ -2277,14 +2266,14 @@ function itemdSave(keepOpen){
     const scopeChanged = (it.scope || "b") !== newScope;
     const weeklyChanged = !!(it.weekly) !== !!ctx.weeklyOrig;
     const yearlyChanged = !!(it.yearly) !== !!ctx.yearlyOrig;
-    const mineChanged = !!(it.dim || it.mine === false) !== !!ctx.dim;
+    const dimChanged = !!(it && (it.dim || it.mine === false)) !== !!ctx.dim;
     const textChanged = v !== ctx.origText;
-    if(textChanged || scopeChanged || weeklyChanged || yearlyChanged || mineChanged || (it.weekly && !!it.vak !== !!ctx.vak)){
+    if(textChanged || scopeChanged || weeklyChanged || yearlyChanged || dimChanged || (it.weekly && !!it.vak !== !!ctx.vak)){
       const old = { text: ctx.origText, scope: it.scope };   // origText: undo herstelt de tekst vóór de hele bewerksessie (tekst slaat live op)
       const oldTxt = ctx.origText;
       it.text = (ctx.ref && ctx.ref.key === listKey("dates") ? normalizeDateText(v) : v);
       it.scope = newScope; it.vak = !!ctx.vak; it.yearly = !!ctx.yearly;
-      if(ctx.dim){ it.dim = true; delete it.mine; } else { delete it.dim; delete it.mine; }   // v0.30.1: dim-vlag i.p.v. oude mine-vlag
+      if(ctx.dim) it.dim = true; else delete it.dim;
       it.rev = nowISO();   // rev: de bewerking (tekst én scope) synct
       pushUndo(() => { it.text = old.text; it.scope = old.scope; saveLocal(); }, [refKey(ctx.ref)]);
       if(it.text !== oldTxt){                   // hernoemen: ook in het (centrale) logboek
@@ -2300,7 +2289,7 @@ function itemdSave(keepOpen){
       render(); markDirty(refKey(ctx.ref));
     }
   } else {
-    addItem(ctx.ref, v, ctx.scope, ctx.weekly, ctx.vak, ctx.yearly, undefined, ctx.dim);
+    addItem(ctx.ref, v, ctx.scope, ctx.weekly, ctx.vak, ctx.yearly, ctx.dim);
     if(keepOpen){                                    // toevoegen en doortypen: focus blijft in het venster
       const inp = document.getElementById("itemdInput");
       inp.value = ""; setTimeout(() => inp.focus(), 50);
@@ -2318,7 +2307,7 @@ function itemdMove(){
   if(ctx.ref && ctx.it) showMoveMenu(ctx.ref, ctx.it);   // gecentreerd venstermenu
 }
 
-function addItem(ref, value, scope, weekly, vak, yearly, mine, dim){
+function addItem(ref, value, scope, weekly, vak, yearly, dim){
   let v = (value || "").trim(); if(!v) return;
   if(ref.key === listKey("dates")) v = normalizeDateText(v);   // "ma zwem" → "17-11 zwem", "13 12" → "13-12"
   /* datum getypt in een dagdeel-lijst? → hoort in Dates (vergeet-mij-niet),
@@ -2326,13 +2315,13 @@ function addItem(ref, value, scope, weekly, vak, yearly, mine, dim){
   if(ref.date && looksLikeDate(v)){
     clog("Datum herkend → naar Dates: " + v);
     toast("Naar Dates — dit is een datum");
-    addItem({ key: listKey("dates") }, v, scope, false, vak, !!yearly, mine);
+    addItem({ key: listKey("dates") }, v, scope, false, vak, !!yearly, dim);
     return;
   }
   const items = refArr(ref);
   const it = { id: uid(), text: v, done:false, doneAt:null, created: nowISO(), rev: nowISO(),
                scope: scope || "b", weekly: !!weekly, vak: !!(vak && weekly), yearly: !!(yearly && !weekly) };
-  if(ref.key === listKey("dates") && (dim === true || mine === false)) it.dim = true;   // v0.30.1: "Dim"-chip aan (mine=false = oude v0.30.0-vlag) → item gedimd tonen
+  if(ref.key === listKey("dates") && dim === true) it.dim = true;   // "Dim"-chip aan: item gedimd tonen
   items.push(it);
   pushUndo(() => { refArr(ref).splice(refArr(ref).findIndex(x => x.id === it.id), 1); saveLocal(); }, [refKey(ref)]);
   focusItemId = it.id;                       // nieuw item: scroll het in beeld
@@ -2384,7 +2373,7 @@ function makeItem(ref, it){
   const marked = (ref.key === listKey("dates")) ? false : delMarked.has(it.id);   // dates: geen prullenbak-markering
   const el = document.createElement("div");
   el.className = "item" + (it.done ? " done" : "") + (marked ? " dmark" : "")
-    + (it.fest || it.dim || it.mine === false || (scopeFilter === "b" && it.scope === "w") ? " wdim" : "");   // feestdagen én Dim aan: gedimd; werk-items alleen in alles-stand
+    + (it.fest || it.dim || it.mine === false || (scopeFilter === "b" && it.scope === "w") ? " wdim" : "");   // feestdagen én "Dim" aan: gedimd; werk-items alleen in alles-stand
   el.draggable = true;
   el.dataset.id = it.id;
   if(marked){
@@ -2903,8 +2892,9 @@ updateMenuAuth();
 // Alleen een bewaard token komt stilletjes terug; inloggen kan via ☰ → Inloggen.
 loadToken();
 
-// Live-sync: pull elke 10 s zolang het scherm zichtbaar is, direct bij tab-focus
-setInterval(() => { if(document.visibilityState === "visible") pull(); }, 10000);
+// Live-sync: pull elke 25 s (v0.31.0: was 10 s — met 4 apparaten liep dat het Drive-quota
+// "units per minute per user" vol; de backend-cache vangt de rest op)
+setInterval(() => { if(document.visibilityState === "visible") pull(); }, 25000);
 document.addEventListener("visibilitychange", () => {
   if(document.visibilityState === "visible"){
     carryOpenItems();                       // nieuwe dag begonnen? open taken meenemen
