@@ -497,7 +497,7 @@ if(window.matchMedia) try{
 /* ============ VERSIONERING ============ */
 /* Bij elke release: dit verhogen (semantic: breaking.feature.fix)
    én de cache-naam in sw.js mee-verhogen. */
-const VERSION = "0.33.1";
+const VERSION = "0.33.2";
 const API_TIMEOUT_S = 45;   // v0.32.4: server-aanroepen afbreken na 45 s
 
 /* Google-login opent soms een extra tabblad dat niet vanzelf sluit (zeker op
@@ -922,7 +922,8 @@ function stopBusy(){ stopBusyIv(); }
 function logGetAllStats(tag, r){
   const s = r && r.stats;
   if(!s || s.cached) return;
-  log("getAll (" + tag + "): " + s.n + " bestanden · lijst " + s.msList + " ms · download " + s.msFetch + " ms"
+  log("getAll (" + tag + "): " + s.n + " bestanden" + (s.nCached !== undefined ? " (" + s.nCached + " uit server-cache)" : "")
+    + " · lijst " + s.msList + " ms · download " + s.msFetch + " ms"
     + (s.serial ? " · TERUGVAL seriële downloads (fetchAll mislukt" + (s.err ? ": " + s.err : "") + ")" : " · parallel (fetchAll)"));
 }
 /* v0.32.3: na een sync-fout meteen een goedkope health-check naar de backend
@@ -1409,7 +1410,10 @@ async function fetchFilesByKeys(keys, tag){
   const out = {};
   const sorted = keys.slice().sort((a, b) => pullKeyOrder(a) - pullKeyOrder(b));
   const chunks = [];
-  for(let i = 0; i < sorted.length; i += 15) chunks.push(sorted.slice(i, i + 15));
+  /* v0.33.2: batches van 5 i.p.v. 15 — downloads bleken de bottleneck, en de
+     server serveert gecachede keys gratis mee, dus de batches worden vanzelf
+     lichter naarmate de cache vult */
+  for(let i = 0; i < sorted.length; i += 5) chunks.push(sorted.slice(i, i + 5));
   for(let c = 0; c < chunks.length; c++){
     if(chunks.length > 1) startBusy("pull " + (c + 1) + "/" + chunks.length);
     let r;
