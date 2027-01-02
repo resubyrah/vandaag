@@ -497,7 +497,7 @@ if(window.matchMedia) try{
 /* ============ VERSIONERING ============ */
 /* Bij elke release: dit verhogen (semantic: breaking.feature.fix)
    én de cache-naam in sw.js mee-verhogen. */
-const VERSION = "0.33.0";
+const VERSION = "0.33.1";
 const API_TIMEOUT_S = 45;   // v0.32.4: server-aanroepen afbreken na 45 s
 
 /* Google-login opent soms een extra tabblad dat niet vanzelf sluit (zeker op
@@ -923,7 +923,7 @@ function logGetAllStats(tag, r){
   const s = r && r.stats;
   if(!s || s.cached) return;
   log("getAll (" + tag + "): " + s.n + " bestanden · lijst " + s.msList + " ms · download " + s.msFetch + " ms"
-    + (s.serial ? " · TERUGVAL seriële downloads (fetchAll mislukt)" : " · parallel (fetchAll)"));
+    + (s.serial ? " · TERUGVAL seriële downloads (fetchAll mislukt" + (s.err ? ": " + s.err : "") + ")" : " · parallel (fetchAll)"));
 }
 /* v0.32.3: na een sync-fout meteen een goedkope health-check naar de backend
    (GET /exec = doGet, raakt GEEN Drive, dus geen quota). Zo staat in het
@@ -1158,13 +1158,25 @@ async function pull(force){
        Oude backend zonder listKeys/getSome → terugval op de grote getAll. */
     let files = null;
     try{
-      const keys = (await api("listKeys")).keys || [];
+      const lk = await api("listKeys");
+      /* v0.33.1: duur van de server-lijst in het logboek (cache-hit = gratis) */
+      if(lk.ms !== undefined) log("listKeys: " + (lk.keys || []).length + " keys · " + lk.ms + " ms" + (lk.cached ? " (cache)" : ""));
+      const keys = lk.keys || [];
       files = await fetchFilesByKeys(keys, "pull");
     }catch(batchErr){
-      if(batchErr && /unknown action/.test(batchErr.message || "")) throw batchErr;   // echt oude backend: getAll kans geven
-      const r = await api("getAll");
-      logGetAllStats("pull", r);
-      files = r.files || {};
+      const bm = (batchErr && batchErr.message) || "";
+      if(/unknown action/.test(bm)){
+        /* echt oude backend zonder listKeys/getSome: één keer de grote getAll proberen */
+        const r = await api("getAll");
+        logGetAllStats("pull", r);
+        files = r.files || {};
+      } else {
+        /* v0.33.1: mislukking benoemen (listKeys-stap of batch-nummer) zodat het
+           log precies laat zien wáár het misging; geen dubbele getAll-herkansing */
+        if(!/^batch /.test(bm))
+          batchErr = new Error("listKeys: " + bm);
+        throw batchErr;
+      }
     }
     lastPullFiles = files;
     if(files.audit && files.audit.entries) state.audit = files.audit.entries;   // nog meekombaar (oude backend); nieuw: getLogs
@@ -1400,7 +1412,14 @@ async function fetchFilesByKeys(keys, tag){
   for(let i = 0; i < sorted.length; i += 15) chunks.push(sorted.slice(i, i + 15));
   for(let c = 0; c < chunks.length; c++){
     if(chunks.length > 1) startBusy("pull " + (c + 1) + "/" + chunks.length);
-    const r = await api("getSome", null, chunks[c]);
+    let r;
+    try{
+      r = await api("getSome", null, chunks[c]);
+    }catch(err){
+      /* v0.33.1: díe batch faalde, met key-aantal en exacte reden — zonder deze
+         context heette het alleen "Pull mislukt" en wisten we niet welke stap */
+      throw new Error("batch " + (c + 1) + "/" + chunks.length + " (" + chunks[c].length + " keys): " + (err && err.message ? err.message : String(err)));
+    }
     logGetAllStats(tag + " batch " + (c + 1) + "/" + chunks.length, r);
     Object.assign(out, r.files || {});
   }
