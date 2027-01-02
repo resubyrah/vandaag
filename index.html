@@ -71,7 +71,7 @@ header{position:sticky;top:0;z-index:10;background:var(--bg);
 #scopeBtn{padding:8px 9px;line-height:0}   /* lijn-icoon (zon/maan), naast ☰ */
 #cloudDot{position:absolute;top:3px;right:2px;width:9px;height:9px;border-radius:50%;
   background:var(--danger);border:1.5px solid var(--card)}
-#cloudDot.blink{animation:vdblink 1s steps(2) infinite}   /* v0.34.0: knippert zolang een server-aanroep loopt */
+#cloudDot.blink{animation:vdblink 1s steps(2) infinite}   /* v0.35.0: knippert alleen als een aanroep >5 s duurt — normaliter staat het puntje gewoon stil */
 @keyframes vdblink{50%{opacity:.15}}
 .grid{display:grid;gap:12px;padding:12px 12px 90px;
   grid-template-columns:repeat(auto-fill,minmax(165px,1fr));max-width:1200px;margin:0 auto;
@@ -321,7 +321,7 @@ dialog#logd{max-width:min(94vw,780px)}
     <div id="syncdAdminLog" style="max-height:22vh;overflow:auto;background:#0f172a;color:#e2e8f0;
       border-radius:10px;padding:10px;font:11px/1.5 ui-monospace,monospace;white-space:pre-wrap"></div>
   </div>
-  <button class="btn pri" id="syncdNow" style="width:100%;margin:14px 0 0">Nu synchroniseren</button>
+  <p style="font-size:11.5px;color:var(--muted);margin:14px 0 0">Openen van dit venster synchroniseert automatisch mee.</p>
 </dialog>
 
 <dialog id="logd">
@@ -504,7 +504,7 @@ if(window.matchMedia) try{
 /* ============ VERSIONERING ============ */
 /* Bij elke release: dit verhogen (semantic: breaking.feature.fix)
    én de cache-naam in sw.js mee-verhogen. */
-const VERSION = "0.34.0";
+const VERSION = "0.35.0";
 const API_TIMEOUT_S = 45;   // v0.32.4: server-aanroepen afbreken na 45 s
 
 /* Google-login opent soms een extra tabblad dat niet vanzelf sluit (zeker op
@@ -909,15 +909,21 @@ async function api(action, key, data, logEntries){
 /* v0.32.3: live "X s bezig"-teller in de statusregel zodra een server-aanroep
    loopt — de "over 3 s"-countdown bleef eerst stilstaand hangen tijdens een
    trage/time-out aanroep; nu zie je dat er écht verbinding wordt gemaakt */
-let busyIv = null, busyT0 = 0;
+let busyIv = null, busyT0 = 0, busySessT0 = 0;
+/* v0.35.0: sessie-teller — de "X s bezig" liep per server-aanroep opnieuw naar
+   0/1 s (elke batch is zijn eigen aanroep), dus de teller leek vast te zitten.
+   Nu begint de telling bij het begin van de héle push/pull-sessie en loopt
+   netjes door; het wolkje-puntje knippert pas na 5 s (daarvoor gewoon stilstaand). */
+function startBusySession(){ busySessT0 = Date.now(); }
+function endBusySession(){ busySessT0 = 0; }
 function startBusy(label){
-  busyT0 = Date.now();
+  busyT0 = busySessT0 || Date.now();
   stopBusyIv();
   const cd = document.getElementById("cloudDot");
-  if(cd) cd.classList.add("blink");   // v0.34.0: knipperend puntje in het wolkje tijdens de aanroep
   const tick = () => {
     const s = Math.round((Date.now() - busyT0) / 1000);
-    syncState = { dot: "#60a5fa", label: (label || "synchroniseren") + "… " + s + " s bezig" + (lastSyncTime ? " · " + lastSyncTime : "") };
+    if(cd) cd.classList.toggle("blink", s >= 5);
+    syncState = { dot: "#60a5fa", label: (label || "synchroniseren") + "… " + s + " s bezig" };
     updateCloudDot(); renderSyncPopup();
   };
   tick();
@@ -936,6 +942,7 @@ function logGetAllStats(tag, r){
   const s = r && r.stats;
   if(!s || s.cached) return;
   log("getAll (" + tag + "): " + s.n + " bestanden" + (s.nCached !== undefined ? " (" + s.nCached + " uit server-cache)" : "")
+    + (s.nAdv ? " · " + s.nAdv + " via Drive-API" : "")
     + " · lijst " + s.msList + " ms · download " + s.msFetch + " ms"
     + (s.serial ? " · TERUGVAL seriële downloads (fetchAll mislukt" + (s.err ? ": " + s.err : "") + ")" : " · parallel (fetchAll)"));
 }
@@ -979,7 +986,7 @@ function sessionExpired(){
   clearTimeout(retryTimer);
   clog("Sessie verlopen op dit apparaat — sync stond stil; wijzigingen bleven lokaal bewaard");
   updateMenuAuth();
-  toast("Sessie verlopen — tik op het wolkje rechtsboven om opnieuw in te loggen");
+  toast("Sessie verlopen — log opnieuw in via ☰ → Inloggen");
 }
 
 function markDirty(key){
@@ -1098,6 +1105,7 @@ async function pushDirty(){
   const keys = [...dirtyKeys];
   if(syncErrors) log("Sync-hervatting: nieuwe poging (" + keys.length + " key(s), poging " + (syncErrors + 1) + ")");
   updateSyncBar("synchroniseren…");
+  startBusySession();   // v0.35.0: de "X s bezig"-teller geldt voor de hele push-sessie, niet per aanroep
   try{
     // eerst server-kopieën ophalen en samenvoegen: nooit iets overschrijven dat
     // een ander apparaat ondertussen heeft toegevoegd (outer join, niets gaat verloren)
@@ -1161,12 +1169,15 @@ async function pushDirty(){
       : "sync mislukt — probeert over " + Math.round(wait/1000) + " s opnieuw", msg);   // v0.32.0: exacte reden in de popup
     clearTimeout(retryTimer);
     retryTimer = setTimeout(pushDirty, wait);
+  }finally{
+    endBusySession();   // v0.35.0
   }
 }
 async function pull(force){
   if(!accessToken) return;
   if(!force && Date.now() < syncPausedUntil) return;   // backoff-pauze: niet hameren
   if(!force && dirtyKeys.size) return;
+  startBusySession();   // v0.35.0: teller loopt door over alle batches van deze pull
   try{
     /* v0.32.5: eerst de namenlijst (licht), dan in batches downloaden.
        Oude backend zonder listKeys/getSome → terugval op de grote getAll. */
@@ -1174,7 +1185,9 @@ async function pull(force){
     try{
       const lk = await api("listKeys");
       /* v0.33.1: duur van de server-lijst in het logboek (cache-hit = gratis) */
-      if(lk.ms !== undefined) log("listKeys: " + (lk.keys || []).length + " keys · " + lk.ms + " ms" + (lk.cached ? " (cache)" : ""));
+      /* v0.35.0: lijst alleen loggen als hij vers opgehaald is (geen cache-hit):
+         anders herhaalde "listKeys: 93 keys · 183 ms"-ruis elke 25 s */
+      if(lk.ms !== undefined && !lk.cached) log("listKeys: " + (lk.keys || []).length + " keys · " + lk.ms + " ms");
       const keys = lk.keys || [];
       files = await fetchFilesByKeys(keys, "pull");
     }catch(batchErr){
@@ -1314,6 +1327,8 @@ async function pull(force){
       updateSyncBar("pull mislukt — probeert opnieuw", msg || "onbekende fout");   // v0.32.0: exacte reden in de popup
     }
     return false;
+  }finally{
+    endBusySession();   // v0.35.0
   }
 }
 /* ---------- totaal sync: alles als dirty markeren, outer-join pushen, dan pullen ---------- */
@@ -1366,17 +1381,21 @@ function pushSyncMsg(txt, dot, detail){   // v0.32.0: optionele detail-regel (ex
   renderSyncPopup();
 }
 function updateSyncBar(txt, detail){
+  if(txt === "gesynchroniseerd") txt = "Sync geslaagd";   /* v0.35.0: "08:44 gesynchroniseerd" las alsof de status al
+     bij was — nu staat in de popup wat er gebeurde ("Sync geslaagd") en in de
+     statusregel wanneer het klaar was ("Gesynchroniseerd om 08:51") */
   if(txt) pushSyncMsg(txt, null, detail);
   if(!accessToken){ syncState = { dot:"#ef4444", label:"niet ingelogd" }; updateCloudDot(); renderSyncPopup(); return; }
   const now = new Date().toTimeString().slice(0,5);
-  if(txt === "gesynchroniseerd") lastSyncTime = now;
-  let dot = "#22c55e", label = txt || (dirtyKeys.size ? "synchroniseren over " + SYNC_DEBOUNCE_S + " s" : (lastSyncTime ? "gesynchroniseerd" : "nog niet gesynchroniseerd"));
+  if(txt === "Sync geslaagd") lastSyncTime = now;
+  let dot = "#22c55e", label = txt === "Sync geslaagd" ? "Gesynchroniseerd om " + lastSyncTime
+    : txt || (dirtyKeys.size ? "synchroniseren over " + SYNC_DEBOUNCE_S + " s" : (lastSyncTime ? "Laatste sync " + lastSyncTime : "nog niet gesynchroniseerd"));
   // nooit groen "gesynchroniseerd" tonen zonder één geslaagde sync: grijs tot de eerste pull/push lukt
   if(!txt && !dirtyKeys.size && !lastSyncTime) dot = "#9ca3af";
   const syncing = label.indexOf("synchroniseren") === 0 || label === "syncing…";   // synchroniseren = normaal proces → blauw, geen alarmoranje
   if(/mislukt|geblokkeerd|geweigerd/.test(label)) dot = "#ef4444";
   else if(syncing) dot = "#60a5fa";
-  syncState = { dot, label: label + (lastSyncTime ? " · " + lastSyncTime : "") };
+  syncState = { dot, label };
   updateCloudDot();
   renderSyncPopup();
 }
@@ -1390,7 +1409,7 @@ function renderSyncPopup(){
   const st = document.getElementById("syncdStatus");
   if(st) st.innerHTML = accessToken
     ? '<span class="sdot" style="background:' + syncState.dot + '"></span>' + syncState.label
-    : 'Niet ingelogd — tik op “Nu synchroniseren” om in te loggen.';
+    : 'Niet ingelogd — log in via ☰ → Inloggen om te synchroniseren.';
   const box = document.getElementById("syncdMsgs");
   if(box){
     box.innerHTML = "";
@@ -1410,11 +1429,44 @@ function renderSyncPopup(){
     aw.style.display = (isAdmin && accessToken) ? "block" : "none";
     if(isAdmin && accessToken){
       const alb = document.getElementById("syncdAdminLog");
-      if(alb) alb.textContent = (state.log || []).slice(-40).reverse().join("\n") || "(leeg)";
+      /* v0.35.0: leesbaar apparaatlog — de datum+tijd staat op een eigen regel
+         boven het blok (i.p.v. herhaald op élke regel), en tussen stukken met
+         meer dan 5 min stilte komt een scheidingslijn */
+      if(alb){
+        const lines = (state.log || []).slice(-40);
+        const out = [];
+        let lastHm = null, lastT = null;
+        for(const l of lines){
+          const m = /^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2})\s+([\s\S]*)$/.exec(l);
+          if(!m){ out.push(l); continue; }
+          const t = Date.parse(m[1] + "T" + m[2] + ":00");
+          if(lastT !== null && t - lastT >= 5 * 60000){
+            out.push("─────── " + Math.round((t - lastT) / 60000) + " min stilte ───────");
+            lastHm = null;
+          }
+          const hm = m[1] + " " + m[2];
+          if(hm !== lastHm){ out.push(hm); lastHm = hm; }
+          out.push("   " + m[3]);
+          lastT = t;
+        }
+        alb.textContent = out.join("\n") || "(leeg)";
+      }
     }
   }
 }
-function openSyncPopup(){ renderSyncPopup(); document.getElementById("syncd").showModal(); }
+/* v0.35.0: "Nu synchroniseren"-knop weg — openen van het venster is voldoende.
+   Bewaking: niet vaker dan 1× per 10 s forceren (anders hamert het op de server
+   als je het wolkje snel opent en sluit) en de normale interval-sync blijft gewoon
+   draaien. Niet ingelogd → login-venster. */
+let lastSyncPopupSync = 0;
+function openSyncPopup(){
+  renderSyncPopup();
+  document.getElementById("syncd").showModal();
+  if(accessToken && Date.now() - lastSyncPopupSync > 10000){
+    lastSyncPopupSync = Date.now();
+    pushDirty(); pull(true);
+  }
+}
 
 /* v0.32.5: sync in delen (backend v0.5.7: listKeys + getSome) — de client vraagt
    eerst wat er op de server staat (alleen namen, 1 lichte aanroep) en downloadt
@@ -1432,10 +1484,13 @@ async function fetchFilesByKeys(keys, tag){
   const out = {};
   const sorted = keys.slice().sort((a, b) => pullKeyOrder(a) - pullKeyOrder(b));
   const chunks = [];
-  /* v0.33.2: batches van 5 i.p.v. 15 — downloads bleken de bottleneck, en de
-     server serveert gecachede keys gratis mee, dus de batches worden vanzelf
-     lichter naarmate de cache vult */
-  for(let i = 0; i < sorted.length; i += 5) chunks.push(sorted.slice(i, i + 5));
+  /* v0.35.0: batches van 12 i.p.v. 5 — de downloads zijn niet meer de bottleneck
+     (mirror + cache op de server), dus zijn round-trips de enige kosten: minder
+     en grotere batches is nu sneller. Een trage of mislukte batch blijft per
+     stuk in het log; gezonde pulls geven één samenvattingsregel i.p.v. 19
+     vrijwel identieke regels per pull (elke 25 s). */
+  for(let i = 0; i < sorted.length; i += 12) chunks.push(sorted.slice(i, i + 12));
+  const tot = { n: 0, nCached: 0, nAdv: 0, msList: 0, msFetch: 0 };
   for(let c = 0; c < chunks.length; c++){
     if(chunks.length > 1) startBusy("pull " + (c + 1) + "/" + chunks.length);
     let r;
@@ -1446,9 +1501,17 @@ async function fetchFilesByKeys(keys, tag){
          context heette het alleen "Pull mislukt" en wisten we niet welke stap */
       throw new Error("batch " + (c + 1) + "/" + chunks.length + " (" + chunks[c].length + " keys): " + (err && err.message ? err.message : String(err)));
     }
-    logGetAllStats(tag + " batch " + (c + 1) + "/" + chunks.length, r);
+    const s = r && r.stats;
+    if(s){
+      tot.n += s.n || 0; tot.nCached += s.nCached || 0; tot.nAdv += s.nAdv || 0;
+      tot.msList += s.msList || 0; tot.msFetch += s.msFetch || 0;
+      if((s.msList + s.msFetch) > 1500 && !s.cached) logGetAllStats(tag + " batch " + (c + 1) + "/" + chunks.length, r);   // trage batch wél los zien
+    }
     Object.assign(out, r.files || {});
   }
+  if(tot.n) log("pull " + tag + ": " + tot.n + " bestanden in " + chunks.length + " batch(es)"
+    + " (" + tot.nCached + " uit server-cache" + (tot.nAdv ? ", " + tot.nAdv + " via Drive-API" : "") + ")"
+    + " · lijst " + tot.msList + " ms · download " + tot.msFetch + " ms");
   return out;
 }
 /* ============================================================
@@ -2971,11 +3034,6 @@ document.getElementById("loginNo").onclick = () => {
 /* wolkje = sync-popup met status + meldingen (v0.28.0); handmatig syncen kan binnenin */
 document.getElementById("syncBtn").onclick = () => openSyncPopup();
 document.getElementById("syncdClose").onclick = () => document.getElementById("syncd").close();
-document.getElementById("syncdNow").onclick = () => {
-  if(!accessToken){ document.getElementById("syncd").close(); document.getElementById("login").showModal(); return; }
-  pushDirty(); pull(true);
-  pushSyncMsg("Handmatige sync gestart", "#60a5fa");
-};
 function dayPartByTime(){ const h = new Date().getHours(); return h < 12 ? "ochtend" : h < 18 ? "middag" : "avond"; }
 document.getElementById("fab").onclick = () => {
   const dp = CONFIG.DAY_PARTS.find(d => d.key === dayPartByTime());
